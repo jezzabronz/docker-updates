@@ -107,9 +107,9 @@ async function load(){clearTimeout(timer);let quick=false;
 const size=b=>{const u=['bytes','kB','MB','GB','TB'];let k=0;while(b>=999.5&&k<4){b/=1000;k++}return(k&&b<99.5?b.toFixed(1):Math.round(b))+' '+u[k]};
 let olds;
 function drawOld(o){olds=o;const w=o.state==='working',s=o.count>1?'s':'';$('#old').hidden=!o.count&&!o.state;$('#old').className=o.state;
-  $('#oldname').textContent=o.state==='done'?'Old images removed':o.count+' old image'+s;
-  $('#oldtext').textContent=w?'Removing. This can take a few minutes.':o.state==='done'?size(o.text)+' freed':o.state==='failed'?'Could not remove them: '+o.text:'Left behind by updates. No container uses '+(s?'them.':'it.');
-  const b=$('#oldgo');b.hidden=!o.count;b.disabled=w;b.textContent=w?'Removing':'Remove old images ('+size(o.bytes)+')'}
+  $('#oldname').textContent=o.state==='done'?'Stale cargo overboard':o.count+' piece'+s+' of stale cargo';
+  $('#oldtext').textContent=w?'Removing. This can take a few minutes.':o.state==='done'?size(o.text)+' freed':o.state==='failed'?'Could not remove them: '+o.text:'Old image'+s+' left behind by updates. No container uses '+(s?'them.':'it.');
+  const b=$('#oldgo');b.hidden=!o.count;b.disabled=w;b.textContent=w?'Removing':'Throw it overboard ('+size(o.bytes)+')'}
 $('#oldgo').onclick=async()=>{const o=olds;
   if(!confirm('Remove '+o.count+' old image'+(o.count>1?'s':'')+' and free at least '+size(o.bytes)+'?\n\nYour containers and their data are not touched. To go back to an older version later, you would need to download it again.'+(o.built?'\n\n'+o.built+(o.built>1?' of them were':' of them was')+' built on this server and can\'t be downloaded again.':'')))return;
   $('#oldgo').disabled=true;try{const r=await fetch('api/remove-old-images',{method:'POST',headers:{'X-Fresh-Cargo':'1'}});if(!r.ok)alert((await r.json()).error)}catch(e){alert('Can\'t reach the server.')}

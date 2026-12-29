@@ -6,7 +6,7 @@ One web page with an icon for every running container. When there's a newer imag
 
 - Shows the installed version of each app
 - Click an app's icon to open its web page
-- Clears out old images and shows how much space you'll get back
+- Throws stale cargo (old images) overboard and shows how much space you'll get back
 - Never updates or removes anything by itself
 - Works on x86 and ARM servers, including a Raspberry Pi with a 64-bit system
 
@@ -95,9 +95,9 @@ These go in `.env`. After changing one, run `docker compose up -d`.
 - **Databases ask first.** A new database version can change how data is stored, which can be hard to undo. Back up first, and give databases a fixed version in your compose files.
 - **Old images are kept** until you remove them, so you can go back.
 
-### Remove old images
+### Stale cargo: remove old images
 
-Each update leaves the previous image behind. **Remove old images** shows how much space they take, asks you to confirm, then deletes them.
+Each update leaves the previous image behind. The page calls these stale cargo. **Throw it overboard** shows how much space they take, asks you to confirm, then deletes them.
 
 - It removes only images with no name and no container, the same as `docker image prune`. Stopped containers keep their images.
 - Unused images that still have a name are left alone. To see them, run `docker images`.
