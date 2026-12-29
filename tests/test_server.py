@@ -57,23 +57,56 @@ class Links(unittest.TestCase):
         self.assertEqual(s.link(box("off"), s.about("off", "x")), "")
         self.assertEqual(s.link(box("bad"), s.about("bad", "x")), "")
 
-    def test_found_link_tries_the_known_port_first(self):
+    def setUp(self):
+        for d in (s.links, s.tries, s.choices):
+            d.clear()
+            self.addCleanup(d.clear)
+
+    def test_two_pages_need_a_choice(self):
         c = box("g", "scrutiny", ports=[(8086, 8086), (8080, 8980)])
-        with mock.patch.object(s, "is_page", return_value=True):
-            s.find_link(c)
-        self.assertEqual(s.link(c, s.about("g", "scrutiny")), "http://{host}:8980/")
+        app = s.about("g", "scrutiny")
+        with mock.patch.object(s, "page_at", return_value="Hi"):
+            s.find_links([c])
+        self.assertEqual([(p["port"], p["usual"]) for p in s.pages(c, app)], [(8980, True), (8086, False)])
+        self.assertEqual(s.link(c, app), "")
+        s.choose("g", s.pages(c, app)[1])
+        self.assertEqual(s.link(c, app), "http://{host}:8086/")
+        self.assertEqual(s.read_json(s.CHOICES)["g"]["port"], 8086)
+        # Still known after a restart, before the ports have been looked at again.
+        s.links.clear()
+        self.assertEqual(s.link(c, app), "http://{host}:8086/")
+        # Asked again if the container no longer has that port.
+        self.assertEqual(s.link({**c, "ports": [(8080, 8980)]}, app), "")
+
+    def test_one_page_opens_directly(self):
+        c = box("one", ports=[(80, 5080), (9000, 5900)])
+        with mock.patch.object(s, "page_at", lambda url, any_reply=False: "Hi" if ":5080" in url and url.startswith("http:") else None):
+            s.find_links([c])
+        app = s.about("one", "org/app")
+        self.assertEqual(s.link(c, app), "http://{host}:5080/")
+        # The other port is still offered, in case it was the right one.
+        self.assertEqual([(p["port"], p["found"], p["chosen"]) for p in s.options(c, app)], [(5080, True, True), (5900, False, False)])
+        s.choose("one", s.options(c, app)[1])
+        self.assertEqual(s.link(c, app), "http://{host}:5900/")
+
+    def test_own_link_is_never_asked_about(self):
+        c = box("tv", ports=[(80, 80), (81, 81)])
+        with mock.patch.object(s, "page_at", return_value="Hi") as look:
+            s.find_links([c])
+        look.assert_not_called()
+        self.assertEqual(s.pages(c, s.about("tv", "x")), [])
 
     def test_app_that_refuses_strangers(self):
         c = box("h", "gethomepage/homepage", ports=[(3000, 3333)])
-        with mock.patch.object(s, "is_page", lambda url, any_reply=False: any_reply and url.startswith("http:")):
-            s.find_link(c)
-        self.assertEqual(s.links[c["id"]], "http://{host}:3333/")
+        with mock.patch.object(s, "page_at", lambda url, any_reply=False: "" if any_reply and url.startswith("http:") else None):
+            s.find_links([c])
+        self.assertEqual(s.link(c, s.about("h", "gethomepage/homepage")), "http://{host}:3333/")
 
     def test_host_network_uses_the_known_port(self):
-        c = box("ha", "homeassistant/home-assistant", ports=[(9, 9)], host_network=True)
-        with mock.patch.object(s, "is_page", return_value=True):
-            s.find_link(c)
-        self.assertEqual(s.links[c["id"]], "http://{host}:8123/")
+        c = box("ha", "homeassistant/home-assistant", host_network=True)
+        with mock.patch.object(s, "page_at", return_value=""):
+            s.find_links([c])
+        self.assertEqual(s.link(c, s.about("ha", "homeassistant/home-assistant")), "http://{host}:8123/")
 
     def test_local_only_ports_are_skipped(self):
         c = {"HostConfig": {}, "NetworkSettings": {"Ports": {"80/tcp": [{"HostIp": "127.0.0.1", "HostPort": "80"}], "81/tcp": [{"HostIp": "0.0.0.0", "HostPort": "91"}], "9/udp": [{"HostIp": "", "HostPort": "9"}]}}}
@@ -187,6 +220,39 @@ class Web(unittest.TestCase):
             self.assertEqual(self.ask("/api/remove-old-images", "POST", X_Fresh_Cargo="1")[0], 202)
             go.assert_called_once()
         s.old.update(count=0, state="")
+
+    def test_pick_a_page(self):
+        def pick(body, **head):
+            c = http.client.HTTPConnection("127.0.0.1", self.srv.server_port, timeout=5)
+            c.request("POST", "/api/page/app", body, headers=head)
+            r = c.getresponse(); r.read(); c.close()
+            return r.status
+        ok = {"X-Fresh-Cargo": "1"}
+        s.links["abc123app"] = [{"port": p, "scheme": "http", "title": "", "path": "/", "usual": False} for p in (1, 2)]
+        self.addCleanup(s.links.clear); self.addCleanup(s.choices.clear)
+        self.assertEqual(pick('{"port": 2}'), 403)
+        self.assertEqual(pick('{"port": 3}', **ok), 404)
+        for bad in ("", "nope", "[]", "{}"):
+            self.assertEqual(pick(bad, **ok), 400, bad)
+        self.assertEqual(s.choices, {})
+        self.assertEqual(pick('{"port": 2}', **ok), 200)
+        self.assertEqual(s.choices["app"]["port"], 2)
+        with mock.patch.object(s, "choose", side_effect=OSError("read-only")):
+            self.assertEqual(pick('{"port": 1}', **ok), 500)
+
+    def test_logs(self):
+        done = mock.Mock(returncode=0, stdout=b"\x1b[32mgreen\x1b[0m \xff\r\n<b>x</b>\n")
+        with mock.patch.object(s.subprocess, "run", return_value=done) as go:
+            code, body = self.ask("/api/logs/app")
+            self.assertEqual((code, json.loads(body)["text"]), (200, "green \ufffd\n<b>x</b>\n"))
+            self.assertEqual(go.call_args[0][0][-1], "app")
+            go.reset_mock()
+            for bad in ("--help", "-f", "", "a%20b", "a/b", "..%2fx"):
+                self.assertEqual(self.ask("/api/logs/" + bad)[0], 404, bad)
+            self.assertEqual(self.ask("/api/logs/app", Host="evil.example")[0], 403)
+            go.assert_not_called()
+            done.returncode = 1
+            self.assertEqual(self.ask("/api/logs/gone")[0], 502)
 
     def test_list_has_no_private_details(self):
         d = json.loads(self.ask("/api/containers")[1])

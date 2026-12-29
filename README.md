@@ -5,7 +5,8 @@ See and update your Docker containers.
 One web page with an icon for every running container. When there's a newer image, the card gets an **Update** button. Click it and the page does `docker compose pull` and `docker compose up -d` for that one container.
 
 - Shows the installed version of each app
-- Click an app's icon to open its web page
+- Click an app's icon to open its web page. If it has several, you pick one and it's remembered
+- **Logs** on every card
 - Throws stale cargo (old images) overboard and shows how much space you'll get back
 - Never updates or removes anything by itself
 - Works on x86 and ARM servers, including a Raspberry Pi with a 64-bit system
@@ -88,12 +89,25 @@ These go in `.env`. After changing one, run `docker compose up -d`.
 | Green tick | You have the newest image for the tag in your compose file. |
 | Built on this server | You built this image yourself, so there's nothing to compare it with. |
 | Small arrow on an icon | Click the icon to open the app. |
+| **Port 8080** button | The app has several ports and its icon opens this one. Click to change it. |
 | "Built" and a date instead of a version | The image doesn't say which version it is. |
 
 - **It follows your compose file.** If your compose file says `postgres:16`, you're told about new builds of 16, not about 17. To move up, change the file yourself.
 - **Updating uses the compose file as it is now.** Any edits you've made since the container started are applied too.
 - **Databases ask first.** A new database version can change how data is stored, which can be hard to undo. Back up first, and give databases a fixed version in your compose files.
 - **Old images are kept** until you remove them, so you can go back.
+
+### Apps with several web pages
+
+The first time you click the icon, you're asked which page to open. Your choice is saved in `config/choices.json`, so it's the same on all your devices and survives restarts and updates. You're only asked again if the container stops using that port.
+
+The list also shows the app's other ports, in case its page was slow to answer and got missed. To change your choice, click **Port** on the card.
+
+If you set a `link` for the app in `config/apps.json`, that's used instead and you aren't asked.
+
+### Logs
+
+**Logs** shows the last 500 lines and keeps up with new ones. Scroll up and it stays where you are. For anything older, run `docker logs <container>`.
 
 ### Stale cargo: remove old images
 
@@ -148,7 +162,7 @@ You can put the page inside Home Assistant with the [Ingress](https://github.com
 ingress:
   fresh_cargo:
     title: Fresh Cargo
-    icon: mdi:package-variant-closed
+    icon: mdi:ferry
     require_admin: true
     url: http://192.168.1.10:8102
     headers:
@@ -172,7 +186,8 @@ Add a line under `volumes:` in `docker-compose.yml` for each extra folder. The p
 - Behind a reverse proxy, add the name you use to `ALLOWED_HOSTS`.
 - It answers only to IP addresses and allowed names, and refuses update requests from other websites open in your browser.
 - Your compose folder is mounted read-only. It can still read everything in there, including `.env` files, because Compose needs them.
-- To find links, it opens the web page on your containers' published ports once when they start. To show versions, it runs a version command inside some known apps. The commands are listed in `catalog.json`.
+- Anyone who can open the page can read your containers' logs, which sometimes contain private details.
+- To find links, it opens the web page on your containers' published ports, up to five times after they start. To show versions, it runs a version command inside some known apps. The commands are listed in `catalog.json`.
 - It contacts the registries your images come from. It sends nothing anywhere else.
 
 ## If something isn't right
@@ -193,10 +208,13 @@ The registry is limiting how often you can ask. It will try again at the next ch
 You used a name. Use the IP address, or add the name to `ALLOWED_HOSTS`.
 
 **"Updated, but it is not staying up"**
-The new version keeps stopping. See why with `docker logs <container>`. To go back, set the older version in its compose file and run `docker compose up -d`.
+The new version keeps stopping. Click **Logs** on its card to see why. To go back, set the older version in its compose file and run `docker compose up -d`.
+
+**"Your choice could not be saved"**
+In versions before 1.3.0, the config folder was read-only. In `docker-compose.yml`, change `./config:/config:ro` to `./config:/config`, then run `docker compose up -d`.
 
 **An icon has no link, or goes to the wrong page**
-Set `link` in `config/apps.json`. If no icons have links, a firewall on the server may be blocking containers from reaching its ports.
+If the card has a **Port** button, click it to pick another page. Otherwise, set `link` in `config/apps.json`. If no icons have links, a firewall on the server may be blocking containers from reaching its ports.
 
 **Anything else**
 Look at `docker compose logs` in the `fresh-cargo` folder.

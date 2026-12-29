@@ -13,7 +13,7 @@ clean() {
   docker rm -f "$IMG" >/dev/null 2>&1 || true
   (cd "$T/app" 2>/dev/null && docker compose down -v >/dev/null 2>&1) || true
   docker rmi "$NEW" "$OLD" "${OLDID:-$OLD}" "$IMG" >/dev/null 2>&1 || true
-  rm -rf "$T"
+  rm -rf "$T" 2>/dev/null || true
 }
 trap clean EXIT
 docker build -q -t "$IMG" . >/dev/null & build=$!
@@ -22,7 +22,7 @@ wait $build
 OLDID=$(docker image inspect -f "{{.Id}}" "$OLD")
 docker tag "$OLD" "$NEW"
 docker rmi "$OLD" >/dev/null   # so the update leaves an image with no name, as in real life
-mkdir "$T/app"
+mkdir "$T/app" "$T/config"
 echo 'WORD=kept' > "$T/app/.env"
 cat > "$T/app/docker-compose.yml" <<Y
 services:
@@ -30,19 +30,24 @@ services:
     image: $NEW
     container_name: $APP
     environment: {WORD: "\${WORD}"}
-    ports: ["18103:80"]
+    ports: ["18103:80", "18104:80"]
     volumes: [/anon]
 Y
 (cd "$T/app" && docker compose up -d >/dev/null 2>&1)
 docker exec "$APP" sh -c 'echo data > /anon/file'
-docker run -d --name "$IMG" -p "$PORT:8102" --add-host host.docker.internal:host-gateway -v /var/run/docker.sock:/var/run/docker.sock -v "$T:$T:ro" "$IMG" >/dev/null
+docker run -d --name "$IMG" -p "$PORT:8102" --add-host host.docker.internal:host-gateway -v /var/run/docker.sock:/var/run/docker.sock -v "$T:$T:ro" -v "$T/config:/config" "$IMG" >/dev/null
 field() { curl -fs "http://127.0.0.1:$PORT/api/containers" | python3 -c "
 import json,sys
 c=next((c for c in json.load(sys.stdin)['containers'] if c['name']=='$APP'),{})
 print($1)"; }
 until_is() { for i in $(seq 90); do [ "$(field "$1" 2>/dev/null)" = "$2" ] && { echo "ok   $3"; return; }; sleep 1; done; echo "FAIL $3: $(field "$1")"; exit 1; }
 until_is "c.get('status')" update "sees the update"
-until_is "c.get('link')" "http://{host}:18103/" "finds the web page"
+until_is "[p['port'] for p in c.get('pages',[])], c.get('link')" "[18103, 18104] " "finds both web pages and doesn't guess"
+curl -fs -X POST -H 'X-Fresh-Cargo: 1' -d '{"port": 18104}' "http://127.0.0.1:$PORT/api/page/$APP" >/dev/null
+docker restart -t 1 "$IMG" >/dev/null
+until_is "c.get('link')" "http://{host}:18104/" "remembers the chosen page after a restart"
+curl -fs "http://127.0.0.1:$PORT/api/logs/$APP" | grep -q 'start worker process' || bad "shows the logs"; echo "ok   shows the logs"
+until_is "c.get('status')" update "still sees the update"
 curl -fs -X POST -H 'X-Fresh-Cargo: 1' "http://127.0.0.1:$PORT/api/update/$APP" >/dev/null
 until_is "(c.get('job') or {}).get('state')" done "updates it"
 until_is "c.get('status')" current "shows it as up to date"

@@ -11,6 +11,7 @@ main{max-width:1480px;margin:auto;padding:28px clamp(14px,3vw,36px) 56px}
 header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:16px 32px;margin-bottom:24px}
 h1{font-size:clamp(26px,3.4vw,38px);line-height:1.1;letter-spacing:-.025em;font-weight:650;margin:0;text-wrap:balance}
 #brand{display:flex;align-items:center;gap:10px;margin-bottom:22px;font-size:17px;font-weight:650;letter-spacing:-.01em}#brand img{width:32px;height:32px}
+#brand p{display:flex;flex-wrap:wrap;justify-content:end;gap:2px 14px;margin:0 0 0 auto;color:var(--dim);font-size:14px;font-weight:400;letter-spacing:0;font-variant-numeric:tabular-nums}#brand a{color:var(--ink);text-underline-offset:3px}
 header p{margin:6px 0 0;color:var(--dim)}
 #meter{flex:0 1 300px;min-width:200px}
 #meter div{height:8px;border-radius:9px;background:var(--track);overflow:hidden}
@@ -34,9 +35,9 @@ li{position:relative;overflow:hidden;background:var(--card);border:1px solid var
 #rest .tile img{width:34px;height:34px}
 #rest .fill img{width:52px;height:52px;border-radius:14px}
 #new .fill img{width:76px;height:76px;border-radius:20px}
-a.tile::after{content:"";position:absolute;right:-6px;bottom:-6px;width:22px;height:22px;border-radius:50%;border:2px solid var(--card);background:var(--badge) url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%23fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>') center/12px no-repeat}
-#rest a.tile::after{width:19px;height:19px;background-size:10px}
-a.tile:hover{transform:scale(1.06)}
+a.tile::after,button.tile::after{content:"";position:absolute;right:-6px;bottom:-6px;width:22px;height:22px;border-radius:50%;border:2px solid var(--card);background:var(--badge) url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%23fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>') center/12px no-repeat}
+#rest a.tile::after,#rest button.tile::after{width:19px;height:19px;background-size:10px}
+a.tile:hover,button.tile:hover{transform:scale(1.06)}
 :focus-visible{outline:3px solid var(--gold2);outline-offset:3px}
 .name{position:relative;font-weight:620;font-size:16.5px;letter-spacing:-.01em;line-height:1.25;overflow-wrap:anywhere}
 #new .name{margin-top:16px}
@@ -50,9 +51,9 @@ a.tile:hover{transform:scale(1.06)}
 .done .note{color:var(--ok);font-weight:620}
 .tick{width:20px;height:20px;color:var(--ok)}
 .here{font-size:12.5px;color:var(--dim);text-align:right;line-height:1.25;max-width:76px}
-button{position:relative;overflow:hidden;margin-top:16px;width:100%;min-height:46px;border:0;border-radius:13px;background:linear-gradient(180deg,var(--gold1),var(--gold2));box-shadow:0 1px 0 #fff8 inset,0 6px 16px #f2a92233;color:var(--ongold);font:640 15px Instrument,system-ui,sans-serif;cursor:pointer}
-button::after{content:"";position:absolute;inset:0 auto 0 -60%;width:40%;background:linear-gradient(100deg,transparent,#fffb,transparent);transform:skewX(-18deg)}
-button:active{transform:translateY(1px)}
+.btn{position:relative;overflow:hidden;margin-top:16px;width:100%;min-height:46px;border:0;border-radius:13px;background:linear-gradient(180deg,var(--gold1),var(--gold2));box-shadow:0 1px 0 #fff8 inset,0 6px 16px #f2a92233;color:var(--ongold);font:640 15px Instrument,system-ui,sans-serif;cursor:pointer}
+.btn::after{content:"";position:absolute;inset:0 auto 0 -60%;width:40%;background:linear-gradient(100deg,transparent,#fffb,transparent);transform:skewX(-18deg)}
+.btn:active{transform:translateY(1px)}
 @property --a{syntax:"<angle>";inherits:false;initial-value:0deg}
 .ring{position:absolute;inset:-7px;border-radius:27px;padding:3px;background:conic-gradient(from var(--a),transparent 25%,var(--gold2),var(--gold1));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
 .spark{position:absolute;left:50%;top:50%;width:9px;height:9px;margin:-4.5px;opacity:0;background:var(--c);clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%)}
@@ -62,7 +63,7 @@ button:active{transform:translateY(1px)}
 }
 @keyframes turn{to{--a:360deg}}
 @keyframes fly{0%{opacity:1;transform:rotate(var(--r)) translateX(26px) scale(.6)}60%{opacity:1}to{opacity:0;transform:rotate(var(--r)) translateX(92px) scale(2)}}
-@media(prefers-reduced-motion:no-preference) and (hover:hover){#new li:hover{transform:translateY(-3px);border-color:var(--gold2)}button:hover::after{left:120%;transition:left .6s}}
+@media(prefers-reduced-motion:no-preference) and (hover:hover){#new li:hover{transform:translateY(-3px);border-color:var(--gold2)}.btn:hover::after{left:120%;transition:left .6s}}
 @media(max-width:520px){#new{grid-template-columns:1fr 1fr;gap:10px}#new li{padding:20px 12px 12px;border-radius:18px}#rest{grid-template-columns:1fr}#meter{flex-basis:100%}}
 #old{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;margin:22px 0 14px;padding:14px 16px 14px 20px;border:1px solid var(--edge);border-radius:16px;background:var(--card)}
 #old b{font-weight:620}#old p{margin:2px 0 0;color:var(--dim);font-size:14px;max-width:70ch}#old.failed p{color:var(--bad)}#old.done p{color:var(--ok)}
@@ -70,14 +71,31 @@ button:active{transform:translateY(1px)}
 #old button::after{display:none}#old button:disabled{opacity:.6;cursor:default}
 @media(hover:hover){#old button:not(:disabled):hover{background:linear-gradient(180deg,var(--gold1),var(--gold2));color:var(--ongold)}}
 @media(max-width:520px){#old button{width:100%}}
+button.tile{border:0;padding:0;cursor:pointer;font-family:inherit}
+.acts{position:relative;display:flex;flex-wrap:wrap;gap:6px}
+#new .acts{margin-top:14px;justify-content:center}#rest .acts{grid-column:2/-1;margin-top:8px}
+.act{min-height:32px;padding:0 12px;border:1px solid var(--edge);border-radius:10px;background:none;color:var(--ink);font:560 13px Instrument,system-ui,sans-serif;font-variant-numeric:tabular-nums;cursor:pointer}
+.act:hover{border-color:var(--gold2)}
+dialog{width:min(460px,calc(100vw - 28px));max-height:calc(100dvh - 28px);padding:20px;border:1px solid var(--edge);border-radius:20px;background:var(--card);color:var(--ink);box-shadow:0 24px 70px #0008}
+dialog::backdrop{background:#060a10a8}
+dialog h2{margin:0;font-size:19px;overflow-wrap:anywhere}dialog p{margin:4px 0 0;color:var(--dim);font-size:14px}
+.top{display:flex;align-items:start;justify-content:space-between;gap:16px}
+#pages{gap:8px;margin-top:16px}#pages li{border-radius:13px;overflow:visible}
+#pages a{display:block;padding:11px 14px;border-radius:inherit;color:inherit;text-decoration:none}#pages a:hover{background:var(--track)}
+#pages b{display:block;font-weight:620;overflow-wrap:anywhere}#pages span{color:var(--dim);font-size:13.5px;font-variant-numeric:tabular-nums}
+#logs{width:min(1100px,calc(100vw - 28px));height:min(760px,calc(100dvh - 28px))}#logs[open]{display:flex;flex-direction:column}
+#logtext{flex:1;min-height:0;overflow:auto;margin:16px 0 0;padding:14px;border-radius:13px;background:#0a0e14;color:#dbe3ef;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:520px){dialog{padding:16px}#logtext{font-size:11.5px;padding:10px}}
 [hidden]{display:none!important}
 </style></head><body><main>
-<div id="brand"><img src="icons/fresh-cargo.svg" alt="">Fresh Cargo</div>
+<div id="brand"><img src="icons/fresh-cargo.svg" alt="">Fresh Cargo<p><span id="version"></span><a href="https://github.com/jezzabronz/fresh-cargo" target="_blank" rel="noopener">GitHub</a></p></div>
 <header><div><h1 id="sum" role="status">Checking your containers</h1><p id="when"></p></div><div id="meter" hidden><p id="count"></p><div><i id="bar"></i></div></div></header>
 <section><ul id="new"></ul></section>
-<section id="old" hidden><div><b id="oldname"></b><p id="oldtext" role="status"></p></div><button id="oldgo"></button></section>
+<section id="old" hidden><div><b id="oldname"></b><p id="oldtext" role="status"></p></div><button id="oldgo" class="btn"></button></section>
 <section id="s2" hidden><h2 id="h2">Everything else</h2><ul id="rest"></ul></section>
 </main>
+<dialog id="pick" aria-labelledby="pickname"><div class="top"><div><h2 id="pickname"></h2><p id="picktext"></p></div><button class="act" data-close>Close</button></div><ul id="pages"></ul></dialog>
+<dialog id="logs" aria-labelledby="logname"><div class="top"><div><h2 id="logname"></h2><p id="logstate" role="status"></p></div><button class="act" data-close>Close</button></div><pre id="logtext" tabindex="0"></pre></dialog>
 <script>
 const ICONS={{icons}},$=s=>document.querySelector(s);
 const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
@@ -86,16 +104,18 @@ const busy=c=>!!c.job&&/waiting|working/.test(c.job.state);
 // The icon named for the app, or else the best match on the container and image name.
 function icon(c){const has=n=>ICONS.find(f=>f.replace(/\.\w+$/,'')===n),all=(c.name+' '+c.image).toLowerCase();
   return(c.icon&&has(c.icon))||ICONS.filter(f=>all.includes(f.replace(/\.\w+$/,''))).sort((a,b)=>b.length-a.length)[0]}
-function tile(c){const f=icon(c),t=el(c.link?'a':'span','tile'+(c.fill?' fill':''));
-  if(c.link){t.href=c.link;t.target='_blank';t.rel='noopener';t.setAttribute('aria-label','Open '+c.title);t.title='Open '+c.title;t.dataset.key='open '+c.name}else t.setAttribute('aria-hidden','true');
+// Several web pages and none picked yet: the icon asks which one to open.
+const asks=c=>!c.link&&c.pages.length>1;
+function tile(c){const f=icon(c),t=el(c.link?'a':asks(c)?'button':'span','tile'+(c.fill?' fill':''));
+  if(c.link){t.href=c.link;t.target='_blank';t.rel='noopener';t.setAttribute('aria-label','Open '+c.title);t.title='Open '+c.title;t.dataset.key='open '+c.name}else if(asks(c)){t.setAttribute('aria-label','Choose which page of '+c.title+' to open');t.title='Open '+c.title;t.dataset.key='open '+c.name;t.onclick=()=>pick(c)}else t.setAttribute('aria-hidden','true');
   if(f){const i=new Image;i.src='icons/'+encodeURIComponent(f);i.alt='';t.append(i)}else t.append(c.title[0].toUpperCase());
   if(busy(c))t.append(el('span','ring'));return t}
 const built=d=>'Built '+new Date(d+'T00:00').toLocaleDateString([],{day:'numeric',month:'short',year:'numeric'});
 const version=c=>c.version?'Version '+c.version:c.made?built(c.made):'';
-let last='',timer,was={};
+let last='',timer,was={},host='';
 async function load(){clearTimeout(timer);let quick=false;
   try{const r=await fetch('api/containers'),d=await r.json();if(!r.ok)throw Error(d.error);
-    const l=d.containers.map(c=>({...c,link:c.link.replace('{host}',d.address||location.hostname)})),n=l.filter(c=>c.status==='update').length;quick=l.some(busy)||!d.checked||d.old.state==='working';drawOld(d.old);
+    const l=d.containers.map(c=>({...c,link:c.link.replace('{host}',host=d.address||location.hostname)})),n=l.filter(c=>c.status==='update').length;quick=l.some(busy)||!d.checked||d.old.state==='working';drawOld(d.old);$('#version').textContent=d.version?'Version '+d.version:'Test build';
     $('#sum').textContent=!d.checked?'Checking for updates':n?n+(n>1?' fresh deliveries':' fresh delivery'):'All your cargo is fresh';
     $('#when').textContent=d.checked?(n?n+(n>1?' updates are':' update is')+' ready to install. ':'Every app is up to date. ')+'Checked at '+new Date(d.checked*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'This takes a few seconds';
     const can=l.filter(c=>c.status==='update'||c.status==='current'),ok=can.length-n;$('#meter').hidden=!d.checked||!can.length;
@@ -118,18 +138,42 @@ function draw(l){const f=document.activeElement?.dataset?.key,big=l.filter(c=>c.
   $('#new').replaceChildren(...big.map(card));$('#rest').replaceChildren(...rest.map(row));$('#s2').hidden=!rest.length;$('#h2').hidden=!big.length;
   was=Object.fromEntries(l.map(c=>[c.name,c.job?.state]));
   if(f)document.querySelector(`[data-key="${CSS.escape(f)}"]`)?.focus()}
+function acts(c){const d=el('div','acts'),add=(text,label,key,f)=>{const b=el('button','act',text);b.setAttribute('aria-label',label);b.dataset.key=key+' '+c.name;b.onclick=f;d.append(b)};
+  add('Logs','Logs of '+c.title,'logs',()=>showLogs(c));
+  const p=c.pages.find(p=>p.chosen);if(p)add('Port '+p.port,c.title+' opens port '+p.port+'. Change it','port',()=>pick(c));
+  return d}
+function pick(c){$('#pickname').textContent='Which page should '+c.title+' open?';$('#picktext').textContent='Your choice is remembered, and you can change it on the card.';
+  $('#pages').replaceChildren(...c.pages.map(p=>{const li=el('li'),a=el('a');a.href=p.scheme+'://'+host+':'+p.port+p.path;a.target='_blank';a.rel='noopener';
+    a.append(el('b','',p.title||(p.found?'Web page':'Another port')),el('span','','Port '+p.port+(p.found?'':', no web page seen')+(p.scheme==='https'?', secure (https)':'')+(p.usual?', the usual one':'')+(p.chosen?', your current choice':'')));
+    a.onclick=()=>{save(c,p.port);$('#pick').close()};li.append(a);return li}));
+  $('#pick').showModal()}
+async function save(c,port){try{const r=await fetch('api/page/'+encodeURIComponent(c.name),{method:'POST',headers:{'X-Fresh-Cargo':'1'},body:JSON.stringify({port})});if(!r.ok)alert((await r.json()).error)}catch(e){alert('Your choice could not be saved: can\'t reach the server.')}
+  last='';load()}
+let logOf='',logTimer;
+function showLogs(c){logOf=c.name;$('#logname').textContent=c.title+' logs';$('#logstate').textContent='Loading';$('#logtext').textContent='';$('#logs').showModal();readLogs(true)}
+async function readLogs(first){clearTimeout(logTimer);const name=logOf,box=$('#logtext');if(!name)return;
+  if(first||!document.hidden)try{const r=await fetch('api/logs/'+encodeURIComponent(name)),d=await r.json();if(name!==logOf)return;if(!r.ok)throw Error(d.error);
+    // Follow new lines, unless the reader has scrolled up or is selecting text.
+    const end=first||box.scrollHeight-box.scrollTop-box.clientHeight<40,at=box.scrollTop,s=getSelection(),held=!s.isCollapsed&&box.contains(s.anchorNode);
+    if(!held&&box.textContent!==d.text){box.textContent=d.text;box.scrollTop=end?box.scrollHeight:at}
+    $('#logstate').textContent=d.text?'The last 500 lines, updating by itself':'It has not written any logs'}
+  catch(e){if(name!==logOf)return;$('#logstate').textContent='Could not read the logs: '+e.message}
+  if(name===logOf)logTimer=setTimeout(readLogs,3000)}
+$('#logs').onclose=()=>{logOf='';clearTimeout(logTimer);$('#logtext').textContent=''};
+for(const d of document.querySelectorAll('dialog')){d.querySelector('[data-close]').onclick=()=>d.close();d.addEventListener('click',e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close()}})}
 function card(c){const li=el('li',c.job?.state),j=c.job,f=icon(c),t=tile(c);li.title=c.name;
   if(f){const h=new Image;h.src='icons/'+encodeURIComponent(f);h.alt='';h.className='halo';li.append(h)}
   if(j?.state==='done'&&was[c.name]&&was[c.name]!=='done')for(let k=0;k<14;k++){const s=el('span','spark');s.style.cssText=`--r:${k*360/14}deg;--c:${k%2?'#ffd36b':'#f2a922'};animation-delay:${k%3*60}ms`;t.append(s)}
   li.append(t,el('div','name',c.title),el('div','ver',version(c)));
   if(j)li.append(el('div','note',j.text));
-  if(c.status==='update'&&!busy(c)){const b=el('button','',j?'Try again':'Update');b.dataset.key='go '+c.name;b.setAttribute('aria-label',b.textContent+' '+c.title);b.onclick=()=>go(c,b);li.append(b)}
+  li.append(acts(c));
+  if(c.status==='update'&&!busy(c)){const b=el('button','btn',j?'Try again':'Update');b.dataset.key='go '+c.name;b.setAttribute('aria-label',b.textContent+' '+c.title);b.onclick=()=>go(c,b);li.append(b)}
   return li}
 function row(c){const li=el('li'),m=el('div');li.title=c.name;m.append(el('div','name',c.title),el('div','ver',version(c)));li.append(tile(c),m);
   if(c.status==='current'&&c.running){const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('class','tick');s.setAttribute('role','img');s.setAttribute('aria-label','Up to date');s.innerHTML='<path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="m5 12.5 4.5 4.5L19 7.5"/>';li.append(s)}
   else if(c.status==='local')li.append(el('div','here','Built on this server'));
   if(!c.running)li.append(el('div','note','It keeps restarting'));else if(c.status==='unknown')li.append(el('div','note',c.text));
-  return li}
+  li.append(acts(c));return li}
 async function go(c,b){if(DB.test(c.image)&&!confirm(c.title+' is a database. An update can change how its data is stored, and that can be hard to undo. Update it anyway?'))return;
   b.disabled=true;try{const r=await fetch('api/update/'+encodeURIComponent(c.name),{method:'POST',headers:{'X-Fresh-Cargo':'1'}});if(!r.ok)alert((await r.json()).error)}catch(e){alert('Can\'t reach the server.')}
   last='';load()}

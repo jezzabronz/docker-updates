@@ -1,11 +1,12 @@
 """One page: an icon per running container, and an Update button when its image has a newer version."""
-import http.client, ipaddress, json, os, re, socket, ssl, subprocess, threading, time, urllib.error, urllib.parse, urllib.request
+import html, http.client, ipaddress, json, os, re, socket, ssl, subprocess, threading, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.environ.get("CONFIG_DIR") or "/config"
 PORT = 8102
+VERSION = os.environ.get("APP_VERSION", "")   # set when the image is built
 EVERY = max(float(os.environ.get("CHECK_HOURS") or 1), 0.25) * 3600
 ADDRESS = os.environ.get("SERVER_ADDRESS", "").strip()   # where links point; empty means the address the page was opened with
 NAMES = {h.strip().lower() for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h.strip()}
@@ -23,7 +24,7 @@ remote = {}                    # image name -> (digest or None, error)
 jobs = {}                      # container name -> {"state": "waiting|working|done|failed", "text": ...}
 checked = {"at": 0}
 old = {"count": 0, "bytes": 0, "built": 0, "state": "", "text": "", "at": 0}   # images left behind by updates
-links = {}                     # container id -> the web page found on its ports
+links = {}                     # container id -> the web pages found on its ports
 tries = {}                     # container id -> how many times its ports have been tried
 
 
@@ -42,6 +43,8 @@ def read_json(path):
 
 
 CATALOG = read_json(os.path.join(HERE, "catalog.json"))   # image name -> what is known about that app
+CHOICES = os.path.join(CONFIG, "choices.json")
+choices = read_json(CHOICES)                              # container name -> the port picked on the page
 APPS = read_json(os.path.join(CONFIG, "apps.json"))       # container name -> the owner's own settings, which win
 TILES = {"clock", "speed", "network", "fresh-cargo"}                     # icons that fill their tile
 versions = {}                  # container id -> version, for the apps that have to be asked
@@ -110,46 +113,126 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 web = urllib.request.build_opener(NoRedirect, urllib.request.HTTPSHandler(context=ssl._create_unverified_context()))
 
 
-def is_page(url, any_reply=False):
+def page_at(url, any_reply=False):
+    """The title of the web page there ('' if it has none), or None if there is no page."""
     try:
-        with web.open(url, timeout=3) as r:
-            return any_reply or "html" in (r.headers.get("Content-Type") or "")
+        with web.open(url, timeout=8) as r:
+            if "html" not in (r.headers.get("Content-Type") or ""):
+                return "" if any_reply else None
+            found = re.search(r"<title[^>]*>(.*?)</title>", r.read(100000).decode("utf-8", "replace"), re.S | re.I)
+            title = " ".join(html.unescape(found.group(1)).split())[:60] if found else ""
+            return "" if title.lower().startswith("loading") else title
     except urllib.error.HTTPError as e:
-        return any_reply or e.code in (301, 302, 303, 307, 308, 401)
+        return "" if any_reply or e.code in (301, 302, 303, 307, 308, 401) else None
     except Exception:
-        return False
+        return None
 
 
-def find_link(c):
-    if c["id"] in links or c["state"] != "running" or tries.get(c["id"], 0) >= 5:
-        return
-    app = about(c["name"], c["image"])
+def open_ports(c, app):
+    """[(port inside, port on the server)], the app's usual one first."""
     known = app.get("port")
     # On the server's own network an image may list other ports, or none, so add the usual one.
-    found = c["ports"] + ([(known, known)] if c["host_network"] and known and (known, known) not in c["ports"] else [])
-    if "link" in app or not found:
-        return
-    tries[c["id"]] = tries.get(c["id"], 0) + 1
-    path = app.get("path", "/")
-    found = sorted(found, key=lambda p: (p[0] != known, p[1]))[:12]
-    for inside, outside in found:
-        for scheme in ("http", "https"):
-            if is_page(f"{scheme}://{HOST}:{outside}{path}"):
-                links[c["id"]] = f"{scheme}://{{host}}:{outside}{path}"
-                return
-    # Some apps refuse a visitor using an address they don't know. If it's the app's usual port, any reply will do.
-    if found[0][0] == known:
-        for scheme in ("https", "http"):
-            if is_page(f"{scheme}://{HOST}:{found[0][1]}{path}", any_reply=True):
-                links[c["id"]] = f"{scheme}://{{host}}:{found[0][1]}{path}"
-                return
+    more = [(known, known)] if c["host_network"] and known and (known, known) not in c["ports"] else []
+    return sorted(c["ports"] + more, key=lambda p: (p[0] != known, p[1]))[:12]
+
+
+def path_for(app, inside):
+    return app.get("path", "/") if inside == app.get("port") or not app.get("port") else "/"
+
+
+def probe(app, port, any_reply=False):
+    inside, outside = port
+    for scheme in ("https", "http") if any_reply else ("http", "https"):
+        title = page_at(f"{scheme}://{HOST}:{outside}{path_for(app, inside)}", any_reply)
+        if title is not None:
+            return {"port": outside, "scheme": scheme, "title": title, "path": path_for(app, inside), "usual": inside == app.get("port")}
+
+
+def find_links(cs):
+    todo = []
+    for c in cs:
+        app = about(c["name"], c["image"])
+        if c["state"] != "running" or "link" in app or tries.get(c["id"], 0) >= 5:
+            continue
+        have = {p["port"] for p in links.get(c["id"], [])}
+        want = [p for p in open_ports(c, app) if p[1] not in have]
+        if want:
+            tries[c["id"]] = tries.get(c["id"], 0) + 1
+            todo.append((c, app, want))
+    with ThreadPoolExecutor(16) as pool:
+        asked = [(c, app, want, [pool.submit(probe, app, p) for p in want]) for c, app, want in todo]
+        for c, app, want, answers in asked:
+            found = links.get(c["id"], []) + [a.result() for a in answers if a.result()]
+            # Some apps refuse a visitor using an address they don't know. If it's the app's usual port, any reply will do.
+            if not found and want[0][0] == app.get("port"):
+                found = [p for p in [probe(app, want[0], any_reply=True)] if p]
+            if found:
+                links[c["id"]] = sorted(found, key=lambda p: (not p["usual"], p["port"]))
+
+
+def pages(c, app):
+    """The web pages found. None when the owner has set the link."""
+    return [] if "link" in app else links.get(c["id"], [])
+
+
+def options(c, app):
+    """What the page offers to choose from: the web pages found, then the other ports in case one was missed."""
+    found = pages(c, app)
+    seen = {p["port"] for p in found}
+    rest = [{"port": o, "scheme": "http", "title": "", "path": path_for(app, i), "usual": i == app.get("port")}
+            for i, o in open_ports(c, app) if o not in seen]
+    all_ = [{**p, "found": p in found} for p in found + rest] if found else []
+    now = (current(c, app) or {}).get("port")
+    return [{**p, "chosen": p["port"] == now} for p in all_] if len(all_) > 1 else []
+
+
+def current(c, app):
+    found = pages(c, app)
+    return chosen(c, app) or (found[0] if len(found) == 1 else None)
+
+
+def chosen(c, app):
+    """The page picked earlier, as long as the container still has that port."""
+    pick = choices.get(c["name"])
+    if "link" in app or not pick or pick.get("scheme") not in ("http", "https"):
+        return None
+    return pick if pick.get("port") in [p[1] for p in open_ports(c, app)] else None
 
 
 def link(c, app):
-    """An address for the page to open. {host} becomes the server's address."""
-    v = app["link"] if "link" in app else links.get(c["id"], "")
-    v = "http://{host}" + v if isinstance(v, str) and v.startswith(":") else v
-    return v if isinstance(v, str) and re.match(r"https?://", v) else ""
+    """An address for the page to open. {host} becomes the server's address. Empty if there is none, or a choice to make."""
+    if "link" in app:
+        v = app["link"]
+        v = "http://{host}" + v if isinstance(v, str) and v.startswith(":") else v
+        return v if isinstance(v, str) and re.match(r"https?://", v) else ""
+    page = current(c, app)
+    if not page:
+        return ""
+    inside = next((i for i, o in open_ports(c, app) if o == page["port"]), None)
+    return f"{page['scheme']}://{{host}}:{page['port']}{path_for(app, inside)}"
+
+
+def choose(name, page):
+    with lock:
+        new = {**choices, name: {"port": page["port"], "scheme": page["scheme"]}}
+        with open(CHOICES + ".tmp", "w", encoding="utf-8") as f:
+            json.dump(new, f, indent=2)
+        try:  # so the file belongs to whoever owns the folder, not to root
+            own = os.stat(CONFIG)
+            os.chown(CHOICES + ".tmp", own.st_uid, own.st_gid)
+        except OSError:
+            pass
+        os.replace(CHOICES + ".tmp", CHOICES)
+        choices.update(new)
+
+
+# ---------- Logs ----------
+def logs(name):
+    """The last 500 lines, without the colour codes meant for a terminal."""
+    r = subprocess.run(["docker", "logs", "--tail", "500", name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                       stdin=subprocess.DEVNULL, timeout=30)
+    text = re.sub(r"\x1b(\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(\x07|\x1b\\))", "", r.stdout.decode("utf-8", "replace"))
+    return r.returncode == 0, re.sub(r"\r+\n", "\n", text)[-500000:]
 
 
 def ports(c, img):
@@ -182,6 +265,11 @@ def containers():
             "dir": lab.get(L + "project.working_dir"),
             "files": [f for f in (lab.get(L + "project.config_files") or "").split(",") if f],
             "env": [f for f in (lab.get(L + "project.environment_file") or "").split(",") if f]})
+    # A container on the server's own network can't be using a port that another one has published.
+    taken = {p[1] for c in out if not c["host_network"] for p in c["ports"]}
+    for c in out:
+        if c["host_network"]:
+            c["ports"] = [p for p in c["ports"] if p[1] not in taken]
     return sorted(out, key=lambda c: c["name"].lower())
 
 
@@ -274,8 +362,7 @@ def checker():
             for c in cs:
                 ask_version(c)
             if FIND_LINKS:
-                with ThreadPoolExecutor(8) as pool:
-                    list(pool.map(find_link, cs))
+                find_links(cs)
             cs = [c for c in cs if c["digests"]]
             due = time.time() - checked["at"] >= EVERY
             for c in cs:
@@ -438,6 +525,7 @@ def listing():
                 j = None
             app = about(c["name"], c["image"])
             out.append({"name": c["name"], **face(app), "link": link(c, app),
+                        "pages": options(c, app),
                         "version": versions.get(c["id"]) or c["version"], "made": c["made"], "image": c["image"], "status": state, "text": text, "running": c["state"] == "running",
                         "job": j and {"state": j["state"], "text": j["text"]}})
         seen = {c["name"] for c in cs}
@@ -445,9 +533,9 @@ def listing():
         for n, j in jobs.items():
             if n not in seen and j["state"] in ("waiting", "working", "failed"):
                 out.append({"name": n, **face(about(n, "")),
-                            "link": "", "version": "", "made": "", "image": "", "status": "unknown", "text": "Not running", "running": False,
+                            "link": "", "pages": [], "version": "", "made": "", "image": "", "status": "unknown", "text": "Not running", "running": False,
                             "job": {"state": j["state"], "text": j["text"]}})
-    return {"containers": sorted(out, key=lambda c: c["title"].lower()), "checked": checked["at"], "address": ADDRESS, "old": tidy_up}
+    return {"containers": sorted(out, key=lambda c: c["title"].lower()), "checked": checked["at"], "address": ADDRESS, "old": tidy_up, "version": VERSION}
 
 
 TYPES = {"svg": "image/svg+xml", "png": "image/png"}
@@ -507,6 +595,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, listing())
             except Exception as e:
                 return self.send(500, {"error": str(e)[:200]})
+        if self.path.startswith("/api/logs/"):
+            name = urllib.parse.unquote(self.path[len("/api/logs/"):])
+            if not re.fullmatch(r"[a-zA-Z0-9][\w.-]*", name, re.A):
+                return self.send(404, {"error": "No such container"})
+            try:
+                ok, text = logs(name)
+                return self.send(200, {"text": text}) if ok else self.send(502, {"error": text.strip()[-300:] or "Docker gave no reason"})
+            except Exception as e:
+                return self.send(500, {"error": str(e)[:200]})
         if self.path == "/font.woff2":
             with open(os.path.join(HERE, "font.woff2"), "rb") as f:
                 return self.send(200, f.read(), "font/woff2", "max-age=604800")
@@ -532,6 +629,8 @@ class Handler(BaseHTTPRequestHandler):
                     old.update(state="working", text="")
                     threading.Thread(target=remove_old).start()
             return self.send(202, {"ok": True})
+        if self.path.startswith("/api/page/"):
+            return self.pick(urllib.parse.unquote(self.path[len("/api/page/"):]))
         if not self.path.startswith("/api/update/"):
             return self.send(404, {"error": "Not found"})
         name = urllib.parse.unquote(self.path[len("/api/update/"):])
@@ -546,6 +645,22 @@ class Handler(BaseHTTPRequestHandler):
             jobs[name] = {"state": "waiting", "text": "Waiting", "at": time.time()}
         threading.Thread(target=update, args=(name,)).start()
         self.send(202, {"ok": True})
+
+    def pick(self, name):
+        try:
+            port = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 1000)))["port"]
+        except (ValueError, KeyError, TypeError):
+            return self.send(400, {"error": "No port given"})
+        c = next((c for c in containers() if c["name"] == name), None)
+        page = c and next((p for p in options(c, about(name, c["image"])) if p["port"] == port), None)
+        if not page:
+            return self.send(404, {"error": "That page is no longer there"})
+        try:
+            choose(name, page)
+        except OSError as e:
+            print("could not save the choice:", e, flush=True)
+            return self.send(500, {"error": "Your choice could not be saved, because the config folder is read-only. In docker-compose.yml, change ./config:/config:ro to ./config:/config, then run docker compose up -d."})
+        self.send(200, {"ok": True})
 
     def log_message(self, *a):
         pass

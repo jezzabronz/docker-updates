@@ -17,4 +17,4 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${STACKS_DIR:?set STACKS_DIR in .env}:${STACKS_DIR}:ro   # must be the same path on both sides
-      - ./config:/config:ro
+      - ./config:/config            # your own names and icons, and the pages you pick
