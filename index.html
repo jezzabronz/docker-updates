@@ -8,7 +8,7 @@
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;background:radial-gradient(1100px 460px at 50% -120px,var(--glow),transparent) no-repeat,var(--bg);color:var(--ink);font:15px/1.4 Instrument,system-ui,sans-serif}
 main{max-width:1480px;margin:auto;padding:28px clamp(14px,3vw,36px) 56px}
-header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:16px 32px;margin-bottom:28px}
+header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:16px 32px;margin-bottom:24px}
 h1{font-size:clamp(26px,3.4vw,38px);line-height:1.1;letter-spacing:-.025em;font-weight:650;margin:0;text-wrap:balance}
 #brand{display:flex;align-items:center;gap:10px;margin-bottom:22px;font-size:17px;font-weight:650;letter-spacing:-.01em}#brand img{width:32px;height:32px}
 header p{margin:6px 0 0;color:var(--dim)}
@@ -16,9 +16,10 @@ header p{margin:6px 0 0;color:var(--dim)}
 #meter div{height:8px;border-radius:9px;background:var(--track);overflow:hidden}
 #meter i{display:block;height:100%;width:0;border-radius:9px;background:linear-gradient(90deg,var(--gold2),var(--gold1));transition:width .8s cubic-bezier(.2,.8,.2,1)}
 #meter p{margin:0 0 8px;font-size:14px;font-variant-numeric:tabular-nums}
-h2{font-size:17px;font-weight:620;letter-spacing:-.01em;margin:34px 0 14px}
+h2{font-size:17px;font-weight:620;letter-spacing:-.01em;margin:28px 0 14px}
 ul{list-style:none;margin:0;padding:0;display:grid;gap:14px}
 #new{grid-template-columns:repeat(auto-fill,minmax(212px,1fr))}
+#new:empty{display:none}
 #rest{grid-template-columns:repeat(auto-fill,minmax(278px,1fr));gap:10px}
 li{position:relative;overflow:hidden;background:var(--card);border:1px solid var(--edge)}
 /* Each card is lit by its own app's icon: a blurred copy sits behind everything. */
@@ -63,7 +64,7 @@ button:active{transform:translateY(1px)}
 @keyframes fly{0%{opacity:1;transform:rotate(var(--r)) translateX(26px) scale(.6)}60%{opacity:1}to{opacity:0;transform:rotate(var(--r)) translateX(92px) scale(2)}}
 @media(prefers-reduced-motion:no-preference) and (hover:hover){#new li:hover{transform:translateY(-3px);border-color:var(--gold2)}button:hover::after{left:120%;transition:left .6s}}
 @media(max-width:520px){#new{grid-template-columns:1fr 1fr;gap:10px}#new li{padding:20px 12px 12px;border-radius:18px}#rest{grid-template-columns:1fr}#meter{flex-basis:100%}}
-#old{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;margin-top:22px;padding:14px 16px 14px 20px;border:1px solid var(--edge);border-radius:16px;background:var(--card)}
+#old{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;margin:22px 0 14px;padding:14px 16px 14px 20px;border:1px solid var(--edge);border-radius:16px;background:var(--card)}
 #old b{font-weight:620}#old p{margin:2px 0 0;color:var(--dim);font-size:14px;max-width:70ch}#old.failed p{color:var(--bad)}#old.done p{color:var(--ok)}
 #old button{width:auto;margin:0;padding:0 20px;background:none;box-shadow:none;border:1.5px solid var(--gold2);color:var(--ink);font-variant-numeric:tabular-nums}
 #old button::after{display:none}#old button:disabled{opacity:.6;cursor:default}
