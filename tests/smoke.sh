@@ -53,6 +53,19 @@ until_is "(c.get('job') or {}).get('state')" done "updates it"
 until_is "c.get('status')" current "shows it as up to date"
 [ "$(docker exec "$APP" sh -c 'echo $WORD; cat /anon/file' | tr '\n' ' ')" = "kept data " ] || bad "settings and data kept"; echo "ok   settings and data kept"
 docker exec "$APP" nginx -v 2>&1 | grep -qv '1\.27\.0$' || bad "newer version running"; echo "ok   newer version running"
+post() { curl -fs -X POST -H 'X-Fresh-Cargo: 1' "http://127.0.0.1:$PORT/api/$1" >/dev/null; }
+vol=$(docker inspect -f '{{range .Mounts}}{{.Name}}{{end}}' "$APP")
+post "container/stop/$APP"; until_is "c.get('status'), c.get('job')" "stopped None" "stops it"
+post "container/start/$APP"; until_is "c.get('status'), c.get('job')" "current None" "starts it"
+was=$(docker inspect -f '{{.State.StartedAt}}' "$APP")
+post "container/restart/$APP"; sleep 1; until_is "c.get('status'), c.get('job')" "current None" "restarts it"
+[ "$was" != "$(docker inspect -f '{{.State.StartedAt}}' "$APP")" ] || bad "really restarted"
+post "container/delete/$APP"; until_is "c.get('name')" None "deletes it"
+docker volume inspect "$vol" >/dev/null || bad "keeps its data"; docker volume rm "$vol" >/dev/null; echo "ok   keeps its data"
+(cd "$T/app" && docker compose up -d >/dev/null 2>&1); until_is "c.get('status')" current "comes back with docker compose up"
+at() { curl -fs "http://127.0.0.1:$PORT/api/containers" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['checked'], d['checking'])"; }
+before=$(at); post check; for i in $(seq 60); do now=$(at); case "$now" in "$before"|*True) sleep 1;; *) break;; esac; done
+case "$now" in "$before"|*True) bad "checks when asked";; esac; echo "ok   checks when asked"
 # Removing old images affects the whole machine, so this part only runs on GitHub's throwaway one.
 if [ "${GITHUB_ACTIONS:-}" = true ]; then
   old() { curl -fs "http://127.0.0.1:$PORT/api/containers" | python3 -c "import json,sys; o=json.load(sys.stdin)['old']; print($1)"; }

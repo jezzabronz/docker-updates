@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.environ.get("CONFIG_DIR") or "/config"
 PORT = 8102
+STARTED = time.time()
 VERSION = os.environ.get("APP_VERSION", "")   # set when the image is built
 EVERY = max(float(os.environ.get("CHECK_HOURS") or 1), 0.25) * 3600
 ADDRESS = os.environ.get("SERVER_ADDRESS", "").strip()   # where links point; empty means the address the page was opened with
@@ -22,7 +23,8 @@ lock = threading.Lock()        # guards the three dictionaries
 updating = threading.Lock()    # one update at a time
 remote = {}                    # image name -> (digest or None, error)
 jobs = {}                      # container name -> {"state": "waiting|working|done|failed", "text": ...}
-checked = {"at": 0}
+checked = {"at": 0, "busy": False}
+wake = threading.Event()       # set to check now instead of waiting
 old = {"count": 0, "bytes": 0, "built": 0, "state": "", "text": "", "at": 0}   # images left behind by updates
 links = {}                     # container id -> the web pages found on its ports
 tries = {}                     # container id -> how many times its ports have been tried
@@ -244,7 +246,7 @@ def ports(c, img):
 
 # ---------- What is running ----------
 def containers():
-    ids = run("docker", "ps", "-q", "--no-trunc").stdout.split()
+    ids = run("docker", "ps", "-aq", "--no-trunc").stdout.split()
     if not ids:
         return []
     # A container can vanish between the two calls, so keep whatever inspect does return.
@@ -295,7 +297,7 @@ def ask(url, token=None):
     head = {"Accept": ACCEPT, "User-Agent": "fresh-cargo"}
     if token:
         head["Authorization"] = "Bearer " + token
-    return urllib.request.urlopen(urllib.request.Request(url, headers=head, method="HEAD"), timeout=20)
+    return urllib.request.urlopen(urllib.request.Request(url, headers=head, method="HEAD"), timeout=10)
 
 
 def latest(image):
@@ -309,7 +311,7 @@ def latest(image):
         if e.code != 401 or not want.get("realm", "").startswith("https://"):
             raise
         q = urllib.parse.urlencode({"service": want.get("service", ""), "scope": f"repository:{repo}:pull"})
-        with urllib.request.urlopen(want["realm"] + "?" + q, timeout=20) as t:
+        with urllib.request.urlopen(want["realm"] + "?" + q, timeout=10) as t:
             t = json.load(t)
         r = ask(url, t.get("token") or t.get("access_token"))
     with r:
@@ -357,14 +359,16 @@ def file_image(c):
 
 def checker():
     while True:
+        asked = wake.is_set()
+        wake.clear()
         try:
             cs = containers()
             for c in cs:
                 ask_version(c)
             if FIND_LINKS:
                 find_links(cs)
-            cs = [c for c in cs if c["digests"]]
-            due = time.time() - checked["at"] >= EVERY
+            cs = [c for c in cs if c["digests"] and c["state"] not in STOPPED]
+            due = asked or time.time() - checked["at"] >= EVERY
             for c in cs:
                 if c["service"] and c["files"] and (due or c["name"] not in filed):
                     filed[c["name"]] = file_image(c)
@@ -374,10 +378,20 @@ def checker():
                 checked["at"] = time.time()
         except Exception as e:
             print("check failed:", e, flush=True)
-        time.sleep(60)
+        checked["busy"] = wake.is_set()
+        wake.wait(60)
+
+
+STOPPED = ("exited", "created", "dead")
+
+
+def is_self(c):
+    return bool(SELF) and c["id"].startswith(SELF)
 
 
 def status(c):
+    if c["state"] in STOPPED:
+        return "stopped", "Stopped"
     if not c["digests"]:
         return "local", "Built on this server"
     digest, err = remote.get(c["image"], (None, None))
@@ -389,7 +403,7 @@ def status(c):
         return "current", "Up to date"
     if not (c["project"] and c["service"] and c["files"]):
         return "unknown", "Update available, but it has no compose file"
-    if SELF and c["id"].startswith(SELF):
+    if is_self(c):
         return "unknown", "Update available. This page can't update itself: run docker compose pull, then docker compose up -d, in its folder"
     if c["name"] not in filed:
         return "unknown", "Not checked yet"
@@ -448,6 +462,32 @@ def update(name):
             say(name, "failed", "It took too long and was stopped")
         except Exception as e:
             say(name, "failed", str(e)[:300])
+
+
+# ---------- Start, stop, restart, delete ----------
+ACTIONS = {"start": "Starting", "stop": "Stopping", "restart": "Restarting", "delete": "Deleting"}
+
+
+def act(action, c):
+    """By id, so a container that has been replaced in the meantime is left alone."""
+    try:
+        # Delete stops it properly first. Without -v, so its volumes are kept.
+        steps = [["stop", c["id"]], ["rm", c["id"]]] if action == "delete" else [[action, c["id"]]]
+        for step in steps:
+            r = run("docker", *step, timeout=600)
+            if r.returncode:
+                raise OSError((r.stderr.strip().splitlines() or ["no reason given"])[-1][:300])
+        with lock:
+            jobs.pop(c["name"], None)
+        print(f"{c['name']}: {action} done", flush=True)
+        if action == "delete":
+            count_old()
+    except Exception as e:
+        why = "it took too long" if isinstance(e, subprocess.TimeoutExpired) else str(e)
+        with lock:
+            if jobs.get(c["name"], {}).get("state") == "working":
+                jobs[c["name"]] = {"state": "failed", "text": f"Could not {action} it: {why}", "at": time.time(), "action": True}
+        print(f"{c['name']}: {action} failed: {why}", flush=True)
 
 
 # ---------- Old images ----------
@@ -521,21 +561,21 @@ def listing():
         for c in cs:
             state, text = status(c)
             j = jobs.get(c["name"])
-            if j and j["state"] == "done" and time.time() - j["at"] > 30:
+            if j and (j["state"] == "done" and time.time() - j["at"] > 30 or j["state"] == "failed" and j.get("action") and time.time() - j["at"] > 60):
                 j = None
             app = about(c["name"], c["image"])
             out.append({"name": c["name"], **face(app), "link": link(c, app),
                         "pages": options(c, app),
-                        "version": versions.get(c["id"]) or c["version"], "made": c["made"], "image": c["image"], "status": state, "text": text, "running": c["state"] == "running",
-                        "job": j and {"state": j["state"], "text": j["text"]}})
+                        "version": versions.get(c["id"]) or c["version"], "made": c["made"], "image": c["image"], "status": state, "text": text, "running": c["state"] == "running", "self": is_self(c), "compose": bool(c["project"] and c["files"]),
+                        "job": j and {"state": j["state"], "text": j["text"], "action": bool(j.get("action"))}})
         seen = {c["name"] for c in cs}
         # A container is briefly missing while it is being replaced, or gone if the update failed.
         for n, j in jobs.items():
             if n not in seen and j["state"] in ("waiting", "working", "failed"):
                 out.append({"name": n, **face(about(n, "")),
-                            "link": "", "pages": [], "version": "", "made": "", "image": "", "status": "unknown", "text": "Not running", "running": False,
-                            "job": {"state": j["state"], "text": j["text"]}})
-    return {"containers": sorted(out, key=lambda c: c["title"].lower()), "checked": checked["at"], "address": ADDRESS, "old": tidy_up, "version": VERSION}
+                            "link": "", "pages": [], "version": "", "made": "", "image": "", "status": "unknown", "text": "Not running", "running": False, "self": False, "compose": True,
+                            "job": {"state": j["state"], "text": j["text"], "action": bool(j.get("action"))}})
+    return {"containers": sorted(out, key=lambda c: c["title"].lower()), "checked": checked["at"], "checking": checked["busy"], "address": ADDRESS, "old": tidy_up, "version": VERSION}
 
 
 TYPES = {"svg": "image/svg+xml", "png": "image/png"}
@@ -589,6 +629,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/":
             with open(os.path.join(HERE, "index.html"), "rb") as f:
                 page = f.read().replace(b"{{icons}}", json.dumps(sorted(icons())).replace("<", "\\u003c").encode())
+                page = page.replace(b"{{v}}", urllib.parse.quote(VERSION or str(int(STARTED))).encode())
             return self.send(200, page, "text/html; charset=utf-8")
         if self.path == "/api/containers":
             try:
@@ -609,7 +650,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, f.read(), "font/woff2", "max-age=604800")
         name = self.path[len("/icons/"):] if self.path.startswith("/icons/") else ""
         have = icons() if name else {}
-        name = urllib.parse.unquote(name)
+        name = urllib.parse.unquote(name.split("?")[0])   # ?v= makes browsers fetch icons again after an update
         if name in have:
             with open(have[name], "rb") as f:
                 return self.send(200, f.read(), TYPES[name.rsplit(".", 1)[-1]], "max-age=3600")
@@ -629,6 +670,13 @@ class Handler(BaseHTTPRequestHandler):
                     old.update(state="working", text="")
                     threading.Thread(target=remove_old).start()
             return self.send(202, {"ok": True})
+        if self.path == "/api/check":
+            checked["busy"] = True
+            wake.set()
+            return self.send(202, {"ok": True})
+        if self.path.startswith("/api/container/"):
+            action, _, name = self.path[len("/api/container/"):].partition("/")
+            return self.do_action(action, urllib.parse.unquote(name))
         if self.path.startswith("/api/page/"):
             return self.pick(urllib.parse.unquote(self.path[len("/api/page/"):]))
         if not self.path.startswith("/api/update/"):
@@ -644,6 +692,19 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(202, {"ok": True})
             jobs[name] = {"state": "waiting", "text": "Waiting", "at": time.time()}
         threading.Thread(target=update, args=(name,)).start()
+        self.send(202, {"ok": True})
+
+    def do_action(self, action, name):
+        c = next((c for c in containers() if c["name"] == name), None)
+        if action not in ACTIONS or not c:
+            return self.send(404, {"error": "No such container"})
+        if is_self(c):
+            return self.send(409, {"error": "This page can't do that to itself"})
+        with lock:
+            if jobs.get(name, {}).get("state") in ("waiting", "working"):
+                return self.send(409, {"error": "It is busy. Try again when it has finished."})
+            jobs[name] = {"state": "working", "text": ACTIONS[action], "at": time.time(), "action": True}
+        threading.Thread(target=act, args=(action, c)).start()
         self.send(202, {"ok": True})
 
     def pick(self, name):

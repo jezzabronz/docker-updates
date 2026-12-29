@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Fresh Cargo</title><link rel="icon" href="icons/fresh-cargo.svg">
+<title>Fresh Cargo</title><link rel="icon" href="icons/fresh-cargo.svg?v={{v}}">
 <style>
 @font-face{font-family:Instrument;src:url(font.woff2) format("woff2");font-weight:400 700;font-display:swap}
 :root{color-scheme:light dark;--bg:#e9edf3;--glow:#fff;--card:#fff;--edge:#d5dce6;--ink:#141c28;--dim:#55637a;--tile:#fff;--gold1:#ffd36b;--gold2:#f2a922;--ongold:#2b1b00;--ok:#137a4b;--bad:#b3261e;--track:#d3dae5;--badge:#141c28;--shade:0 1px 2px #1b2a4414,0 10px 28px #1b2a4414;--halo:.28}
@@ -14,6 +14,7 @@ h1{font-size:clamp(26px,3.4vw,38px);line-height:1.1;letter-spacing:-.025em;font-
 #brand p{display:flex;flex-wrap:wrap;justify-content:end;gap:2px 14px;margin:0 0 0 auto;color:var(--dim);font-size:14px;font-weight:400;letter-spacing:0;font-variant-numeric:tabular-nums}#brand a{color:var(--ink);text-underline-offset:3px}
 header p{margin:6px 0 0;color:var(--dim)}
 #meter{flex:0 1 300px;min-width:200px}
+#check{margin-right:auto;min-height:36px;padding:0 14px}#check:disabled{opacity:.6;cursor:default}
 #meter div{height:8px;border-radius:9px;background:var(--track);overflow:hidden}
 #meter i{display:block;height:100%;width:0;border-radius:9px;background:linear-gradient(90deg,var(--gold2),var(--gold1));transition:width .8s cubic-bezier(.2,.8,.2,1)}
 #meter p{margin:0 0 8px;font-size:14px;font-variant-numeric:tabular-nums}
@@ -21,36 +22,36 @@ h2{font-size:17px;font-weight:620;letter-spacing:-.01em;margin:28px 0 14px}
 ul{list-style:none;margin:0;padding:0;display:grid;gap:14px}
 #new{grid-template-columns:repeat(auto-fill,minmax(212px,1fr))}
 #new:empty{display:none}
-#rest{grid-template-columns:repeat(auto-fill,minmax(278px,1fr));gap:10px}
+.rows{grid-template-columns:repeat(auto-fill,minmax(min(296px,100%),1fr));gap:10px}
 li{position:relative;overflow:hidden;background:var(--card);border:1px solid var(--edge)}
 /* Each card is lit by its own app's icon: a blurred copy sits behind everything. */
 .halo{position:absolute;top:-46px;left:50%;width:190px;height:190px;margin-left:-95px;object-fit:contain;filter:blur(34px) saturate(1.7);opacity:var(--halo);pointer-events:none}
 #new li{border-radius:20px;padding:24px 16px 16px;display:flex;flex-direction:column;align-items:center;text-align:center;box-shadow:var(--shade);transition:transform .2s,border-color .2s}
-#rest li{border-radius:16px;padding:12px 14px 12px 12px;display:grid;grid-template-columns:52px 1fr auto;gap:0 14px;align-items:center}
+.rows li{border-radius:16px;padding:12px 14px 12px 12px;display:grid;grid-template-columns:52px 1fr auto;gap:0 14px;align-items:center}
 .tile{position:relative;display:grid;place-items:center;width:76px;height:76px;border-radius:20px;background:var(--tile);box-shadow:0 0 0 1px #0f1b3014,0 8px 20px #0a142633;color:#141c28;font-size:28px;font-weight:650;text-decoration:none;transition:transform .2s}
 .tile img{display:block;width:50px;height:50px;object-fit:contain}
 .fill img{width:100%;height:100%;border-radius:inherit}
 .fill{overflow:visible}
-#rest .tile{width:52px;height:52px;border-radius:14px;font-size:20px;box-shadow:0 0 0 1px #0f1b3014}
-#rest .tile img{width:34px;height:34px}
-#rest .fill img{width:52px;height:52px;border-radius:14px}
+.rows .tile{width:52px;height:52px;border-radius:14px;font-size:20px;box-shadow:0 0 0 1px #0f1b3014}
+.rows .tile img{width:34px;height:34px}
+.rows .fill img{width:52px;height:52px;border-radius:14px}
 #new .fill img{width:76px;height:76px;border-radius:20px}
 a.tile::after,button.tile::after{content:"";position:absolute;right:-6px;bottom:-6px;width:22px;height:22px;border-radius:50%;border:2px solid var(--card);background:var(--badge) url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%23fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>') center/12px no-repeat}
-#rest a.tile::after,#rest button.tile::after{width:19px;height:19px;background-size:10px}
+.rows a.tile::after,.rows button.tile::after{width:19px;height:19px;background-size:10px}
 a.tile:hover,button.tile:hover{transform:scale(1.06)}
 :focus-visible{outline:3px solid var(--gold2);outline-offset:3px}
 .name{position:relative;font-weight:620;font-size:16.5px;letter-spacing:-.01em;line-height:1.25;overflow-wrap:anywhere}
 #new .name{margin-top:16px}
-#rest .name{font-size:15px}
+.rows .name{font-size:15px}
 .ver{position:relative;color:var(--dim);font-size:14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 #new .ver{margin-bottom:auto}
 .note{position:relative;font-size:14px;color:var(--dim);overflow-wrap:anywhere}
 #new .note{margin-top:16px;min-height:46px;display:grid;place-items:center}
-#rest .note{grid-column:2/-1;font-size:13px}
+.rows .note{grid-column:2/-1;font-size:13px}
 .failed .note{color:var(--bad)}
 .done .note{color:var(--ok);font-weight:620}
 .tick{width:20px;height:20px;color:var(--ok)}
-.here{font-size:12.5px;color:var(--dim);text-align:right;line-height:1.25;max-width:76px}
+.made{color:var(--dim)}
 .btn{position:relative;overflow:hidden;margin-top:16px;width:100%;min-height:46px;border:0;border-radius:13px;background:linear-gradient(180deg,var(--gold1),var(--gold2));box-shadow:0 1px 0 #fff8 inset,0 6px 16px #f2a92233;color:var(--ongold);font:640 15px Instrument,system-ui,sans-serif;cursor:pointer}
 .btn::after{content:"";position:absolute;inset:0 auto 0 -60%;width:40%;background:linear-gradient(100deg,transparent,#fffb,transparent);transform:skewX(-18deg)}
 .btn:active{transform:translateY(1px)}
@@ -64,7 +65,7 @@ a.tile:hover,button.tile:hover{transform:scale(1.06)}
 @keyframes turn{to{--a:360deg}}
 @keyframes fly{0%{opacity:1;transform:rotate(var(--r)) translateX(26px) scale(.6)}60%{opacity:1}to{opacity:0;transform:rotate(var(--r)) translateX(92px) scale(2)}}
 @media(prefers-reduced-motion:no-preference) and (hover:hover){#new li:hover{transform:translateY(-3px);border-color:var(--gold2)}.btn:hover::after{left:120%;transition:left .6s}}
-@media(max-width:520px){#new{grid-template-columns:1fr 1fr;gap:10px}#new li{padding:20px 12px 12px;border-radius:18px}#rest{grid-template-columns:1fr}#meter{flex-basis:100%}}
+@media(max-width:520px){#new{grid-template-columns:1fr 1fr;gap:10px}#new li{padding:20px 12px 12px;border-radius:18px}.rows{grid-template-columns:1fr}#meter{flex-basis:100%}}
 #old{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;margin:22px 0 14px;padding:14px 16px 14px 20px;border:1px solid var(--edge);border-radius:16px;background:var(--card)}
 #old b{font-weight:620}#old p{margin:2px 0 0;color:var(--dim);font-size:14px;max-width:70ch}#old.failed p{color:var(--bad)}#old.done p{color:var(--ok)}
 #old button{width:auto;margin:0;padding:0 20px;background:none;box-shadow:none;border:1.5px solid var(--gold2);color:var(--ink);font-variant-numeric:tabular-nums}
@@ -72,8 +73,10 @@ a.tile:hover,button.tile:hover{transform:scale(1.06)}
 @media(hover:hover){#old button:not(:disabled):hover{background:linear-gradient(180deg,var(--gold1),var(--gold2));color:var(--ongold)}}
 @media(max-width:520px){#old button{width:100%}}
 button.tile{border:0;padding:0;cursor:pointer;font-family:inherit}
-.acts{position:relative;display:flex;flex-wrap:wrap;gap:6px}
-#new .acts{margin-top:14px;justify-content:center}#rest .acts{grid-column:2/-1;margin-top:8px}
+.side{position:relative;display:flex;flex-direction:column;align-items:center;gap:5px}
+.side .act{min-height:27px;padding:0 10px}#new .side{position:absolute;top:10px;right:10px}
+.port{position:relative;display:block;width:fit-content;margin:0;padding:0;border:0;background:none;color:var(--dim);font:500 13px/1.4 Instrument,system-ui,sans-serif;font-variant-numeric:tabular-nums;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.port::after{content:"";position:absolute;inset:-6px -10px}.port:hover{color:var(--ink)}#new .port{margin:2px auto 0}
 .act{min-height:32px;padding:0 12px;border:1px solid var(--edge);border-radius:10px;background:none;color:var(--ink);font:560 13px Instrument,system-ui,sans-serif;font-variant-numeric:tabular-nums;cursor:pointer}
 .act:hover{border-color:var(--gold2)}
 dialog{width:min(460px,calc(100vw - 28px));max-height:calc(100dvh - 28px);padding:20px;border:1px solid var(--edge);border-radius:20px;background:var(--card);color:var(--ink);box-shadow:0 24px 70px #0008}
@@ -83,18 +86,26 @@ dialog h2{margin:0;font-size:19px;overflow-wrap:anywhere}dialog p{margin:4px 0 0
 #pages{gap:8px;margin-top:16px}#pages li{border-radius:13px;overflow:visible}
 #pages a{display:block;padding:11px 14px;border-radius:inherit;color:inherit;text-decoration:none}#pages a:hover{background:var(--track)}
 #pages b{display:block;font-weight:620;overflow-wrap:anywhere}#pages span{color:var(--dim);font-size:13.5px;font-variant-numeric:tabular-nums}
+#actions{display:grid;gap:8px;margin-top:16px}
+#actions button{display:block;width:100%;padding:11px 14px;border:1px solid var(--edge);border-radius:13px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}#actions button:hover{background:var(--track)}
+#actions b{display:block;font-weight:620}#actions span{color:var(--dim);font-size:13.5px}#actions .danger b{color:var(--bad)}
+.head{display:flex;align-items:center;gap:4px;min-height:27px}.more{min-width:27px;letter-spacing:.5px}
+.off .tile{filter:grayscale(1);opacity:.65}
 #logs{width:min(1100px,calc(100vw - 28px));height:min(760px,calc(100dvh - 28px))}#logs[open]{display:flex;flex-direction:column}
 #logtext{flex:1;min-height:0;overflow:auto;margin:16px 0 0;padding:14px;border-radius:13px;background:#0a0e14;color:#dbe3ef;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:520px){dialog{padding:16px}#logtext{font-size:11.5px;padding:10px}}
+@media(max-width:520px){#new .tile{width:60px;height:60px;border-radius:16px}#new .tile img{width:40px;height:40px}#new .fill img{width:60px;height:60px;border-radius:16px}#new .side{top:8px;right:5px}#new .act{padding:0 6px;font-size:12.5px}}
 [hidden]{display:none!important}
 </style></head><body><main>
-<div id="brand"><img src="icons/fresh-cargo.svg" alt="">Fresh Cargo<p><span id="version"></span><a href="https://github.com/jezzabronz/fresh-cargo" target="_blank" rel="noopener">GitHub</a></p></div>
-<header><div><h1 id="sum" role="status">Checking your containers</h1><p id="when"></p></div><div id="meter" hidden><p id="count"></p><div><i id="bar"></i></div></div></header>
+<div id="brand"><img src="icons/fresh-cargo.svg?v={{v}}" alt="">Fresh Cargo<p><span id="version"></span><a href="https://github.com/jezzabronz/fresh-cargo" target="_blank" rel="noopener">GitHub</a></p></div>
+<header><div><h1 id="sum" role="status">Checking your containers</h1><p id="when"></p></div><button id="check" class="act">Check now</button><div id="meter" hidden><p id="count"></p><div><i id="bar"></i></div></div></header>
 <section><ul id="new"></ul></section>
 <section id="old" hidden><div><b id="oldname"></b><p id="oldtext" role="status"></p></div><button id="oldgo" class="btn"></button></section>
-<section id="s2" hidden><h2 id="h2">Everything else</h2><ul id="rest"></ul></section>
+<section id="s2" hidden><h2 id="h2">Everything else</h2><ul id="rest" class="rows"></ul></section>
+<section id="s3" hidden><h2>Stopped</h2><ul id="off" class="rows"></ul></section>
 </main>
 <dialog id="pick" aria-labelledby="pickname"><div class="top"><div><h2 id="pickname"></h2><p id="picktext"></p></div><button class="act" data-close>Close</button></div><ul id="pages"></ul></dialog>
+<dialog id="menu" aria-labelledby="menuname"><div class="top"><div><h2 id="menuname"></h2><p id="menutext"></p></div><button class="act" data-close>Close</button></div><div id="actions"></div></dialog>
 <dialog id="logs" aria-labelledby="logname"><div class="top"><div><h2 id="logname"></h2><p id="logstate" role="status"></p></div><button class="act" data-close>Close</button></div><pre id="logtext" tabindex="0"></pre></dialog>
 <script>
 const ICONS={{icons}},$=s=>document.querySelector(s);
@@ -108,14 +119,14 @@ function icon(c){const has=n=>ICONS.find(f=>f.replace(/\.\w+$/,'')===n),all=(c.n
 const asks=c=>!c.link&&c.pages.length>1;
 function tile(c){const f=icon(c),t=el(c.link?'a':asks(c)?'button':'span','tile'+(c.fill?' fill':''));
   if(c.link){t.href=c.link;t.target='_blank';t.rel='noopener';t.setAttribute('aria-label','Open '+c.title);t.title='Open '+c.title;t.dataset.key='open '+c.name}else if(asks(c)){t.setAttribute('aria-label','Choose which page of '+c.title+' to open');t.title='Open '+c.title;t.dataset.key='open '+c.name;t.onclick=()=>pick(c)}else t.setAttribute('aria-hidden','true');
-  if(f){const i=new Image;i.src='icons/'+encodeURIComponent(f);i.alt='';t.append(i)}else t.append(c.title[0].toUpperCase());
+  if(f){const i=new Image;i.src='icons/'+encodeURIComponent(f)+'?v={{v}}';i.alt='';t.append(i)}else t.append(c.title[0].toUpperCase());
   if(busy(c))t.append(el('span','ring'));return t}
 const built=d=>'Built '+new Date(d+'T00:00').toLocaleDateString([],{day:'numeric',month:'short',year:'numeric'});
 const version=c=>c.version?'Version '+c.version:c.made?built(c.made):'';
 let last='',timer,was={},host='';
 async function load(){clearTimeout(timer);let quick=false;
   try{const r=await fetch('api/containers'),d=await r.json();if(!r.ok)throw Error(d.error);
-    const l=d.containers.map(c=>({...c,link:c.link.replace('{host}',host=d.address||location.hostname)})),n=l.filter(c=>c.status==='update').length;quick=l.some(busy)||!d.checked||d.old.state==='working';drawOld(d.old);$('#version').textContent=d.version?'Version '+d.version:'Test build';
+    const l=d.containers.map(c=>({...c,link:c.link.replace('{host}',host=d.address||location.hostname)})),n=l.filter(c=>c.status==='update').length;$('#check').hidden=!d.checked;$('#check').disabled=d.checking;$('#check').textContent=d.checking?'Checking':'Check now';quick=l.some(busy)||!d.checked||d.checking||d.old.state==='working';drawOld(d.old);$('#version').textContent=d.version?'Version '+d.version:'Test build';
     $('#sum').textContent=!d.checked?'Checking for updates':n?n+(n>1?' fresh deliveries':' fresh delivery'):'All your cargo is fresh';
     $('#when').textContent=d.checked?(n?n+(n>1?' updates are':' update is')+' ready to install. ':'Every app is up to date. ')+'Checked at '+new Date(d.checked*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'This takes a few seconds';
     const can=l.filter(c=>c.status==='update'||c.status==='current'),ok=can.length-n;$('#meter').hidden=!d.checked||!can.length;
@@ -134,14 +145,27 @@ $('#oldgo').onclick=async()=>{const o=olds;
   if(!confirm('Remove '+o.count+' old image'+(o.count>1?'s':'')+' and free at least '+size(o.bytes)+'?\n\nYour containers and their data are not touched. To go back to an older version later, you would need to download it again.'+(o.built?'\n\n'+o.built+(o.built>1?' of them were':' of them was')+' built on this server and can\'t be downloaded again.':'')))return;
   $('#oldgo').disabled=true;try{const r=await fetch('api/remove-old-images',{method:'POST',headers:{'X-Fresh-Cargo':'1'}});if(!r.ok)alert((await r.json()).error)}catch(e){alert('Can\'t reach the server.')}
   load()};
-function draw(l){const f=document.activeElement?.dataset?.key,big=l.filter(c=>c.status==='update'||c.job),rest=l.filter(c=>!big.includes(c)).sort((a,b)=>(b.status==='unknown')-(a.status==='unknown'));
-  $('#new').replaceChildren(...big.map(card));$('#rest').replaceChildren(...rest.map(row));$('#s2').hidden=!rest.length;$('#h2').hidden=!big.length;
+function draw(l){const f=document.activeElement?.dataset?.key,big=l.filter(c=>c.status==='update'||c.job&&!c.job.action),off=l.filter(c=>c.status==='stopped'&&!big.includes(c)),rest=l.filter(c=>!big.includes(c)&&!off.includes(c)).sort((a,b)=>(b.status==='unknown')-(a.status==='unknown'));
+  $('#new').replaceChildren(...big.map(card));$('#rest').replaceChildren(...rest.map(row));$('#s2').hidden=!rest.length;$('#off').replaceChildren(...off.map(row));$('#s3').hidden=!off.length;$('#h2').hidden=!big.length;
   was=Object.fromEntries(l.map(c=>[c.name,c.job?.state]));
   if(f)document.querySelector(`[data-key="${CSS.escape(f)}"]`)?.focus()}
-function acts(c){const d=el('div','acts'),add=(text,label,key,f)=>{const b=el('button','act',text);b.setAttribute('aria-label',label);b.dataset.key=key+' '+c.name;b.onclick=f;d.append(b)};
-  add('Logs','Logs of '+c.title,'logs',()=>showLogs(c));
-  const p=c.pages.find(p=>p.chosen);if(p)add('Port '+p.port,c.title+' opens port '+p.port+'. Change it','port',()=>pick(c));
-  return d}
+function key(cls,text,label,k,c,f){const b=el('button',cls,text);b.setAttribute('aria-label',label);b.dataset.key=k+' '+c.name;b.onclick=f;return b}
+function side(c,...first){const d=el('div','side');const h=el('div','head');h.append(...first);if(!c.self&&c.image)h.append(key('act more','\u22ef','Stop, restart or delete '+c.title,'more',c,()=>menu(c)));d.append(h,key('act','Logs','Logs of '+c.title,'logs',c,()=>showLogs(c)));return d}
+function port(c){const p=c.pages.find(p=>p.chosen);return p?[key('port','Port '+p.port,c.title+' opens port '+p.port+'. Change it','port',c,()=>pick(c))]:[]}
+// Stopping one of these can cut you off from this page, or from everything else.
+const DOOR=/home-assistant|swag|traefik|caddy|nginx-proxy-manager|cloudflared|tailscale|wireguard|pihole|adguard/i;
+function menu(c){const on=c.status!=='stopped',add=(t,x,f,cls)=>{const b=el('button',cls||'');b.append(el('b','',t),el('span','',x));b.onclick=()=>{$('#menu').close();f()};$('#actions').append(b)};
+  $('#menuname').textContent=c.title;$('#menutext').textContent=c.name;$('#actions').replaceChildren();
+  const door=DOOR.test(c.image)?' If you reach this page through '+c.title+', you will need another way in.':'';
+  if(on){add('Restart','Stops it and starts it again.',()=>act('restart',c));
+    add('Stop','It stays off until you start it.'+door,()=>{if(!door||confirm('Stop '+c.title+'?'+door))act('stop',c)})}
+  else add('Start','Starts it again with the same settings.',()=>act('start',c));
+  add('Delete','Removes the container. Its volumes and folders are kept.',()=>{
+    if(confirm('Delete the container '+c.name+'?\n\nIts volumes, folders and image are kept. Anything it saved only inside itself is lost.'+door+(c.compose?'\n\nTo bring it back, run docker compose up -d in its folder.':'\n\nIt was not made with a compose file, so you would have to set it up again yourself.')))act('delete',c)},'danger');
+  $('#menu').showModal()}
+async function act(what,c){try{const r=await fetch('api/container/'+what+'/'+encodeURIComponent(c.name),{method:'POST',headers:{'X-Fresh-Cargo':'1'}});if(!r.ok)alert((await r.json()).error)}catch(e){alert('Can\'t reach the server.')}
+  last='';load()}
+$('#check').onclick=async()=>{$('#check').disabled=true;$('#check').textContent='Checking';try{await fetch('api/check',{method:'POST',headers:{'X-Fresh-Cargo':'1'}})}catch(e){}load()};
 function pick(c){$('#pickname').textContent='Which page should '+c.title+' open?';$('#picktext').textContent='Your choice is remembered, and you can change it on the card.';
   $('#pages').replaceChildren(...c.pages.map(p=>{const li=el('li'),a=el('a');a.href=p.scheme+'://'+host+':'+p.port+p.path;a.target='_blank';a.rel='noopener';
     a.append(el('b','',p.title||(p.found?'Web page':'Another port')),el('span','','Port '+p.port+(p.found?'':', no web page seen')+(p.scheme==='https'?', secure (https)':'')+(p.usual?', the usual one':'')+(p.chosen?', your current choice':'')));
@@ -162,18 +186,18 @@ async function readLogs(first){clearTimeout(logTimer);const name=logOf,box=$('#l
 $('#logs').onclose=()=>{logOf='';clearTimeout(logTimer);$('#logtext').textContent=''};
 for(const d of document.querySelectorAll('dialog')){d.querySelector('[data-close]').onclick=()=>d.close();d.addEventListener('click',e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close()}})}
 function card(c){const li=el('li',c.job?.state),j=c.job,f=icon(c),t=tile(c);li.title=c.name;
-  if(f){const h=new Image;h.src='icons/'+encodeURIComponent(f);h.alt='';h.className='halo';li.append(h)}
+  if(f){const h=new Image;h.src='icons/'+encodeURIComponent(f)+'?v={{v}}';h.alt='';h.className='halo';li.append(h)}
   if(j?.state==='done'&&was[c.name]&&was[c.name]!=='done')for(let k=0;k<14;k++){const s=el('span','spark');s.style.cssText=`--r:${k*360/14}deg;--c:${k%2?'#ffd36b':'#f2a922'};animation-delay:${k%3*60}ms`;t.append(s)}
-  li.append(t,el('div','name',c.title),el('div','ver',version(c)));
+  li.append(t,el('div','name',c.title),el('div','ver',version(c)),...port(c),side(c));
   if(j)li.append(el('div','note',j.text));
-  li.append(acts(c));
-  if(c.status==='update'&&!busy(c)){const b=el('button','btn',j?'Try again':'Update');b.dataset.key='go '+c.name;b.setAttribute('aria-label',b.textContent+' '+c.title);b.onclick=()=>go(c,b);li.append(b)}
+  if(c.status==='update'&&!busy(c)){const b=el('button','btn',j&&!j.action?'Try again':'Update');b.dataset.key='go '+c.name;b.setAttribute('aria-label',b.textContent+' '+c.title);b.onclick=()=>go(c,b);li.append(b)}
   return li}
-function row(c){const li=el('li'),m=el('div');li.title=c.name;m.append(el('div','name',c.title),el('div','ver',version(c)));li.append(tile(c),m);
-  if(c.status==='current'&&c.running){const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('class','tick');s.setAttribute('role','img');s.setAttribute('aria-label','Up to date');s.innerHTML='<path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="m5 12.5 4.5 4.5L19 7.5"/>';li.append(s)}
-  else if(c.status==='local')li.append(el('div','here','Built on this server'));
-  if(!c.running)li.append(el('div','note','It keeps restarting'));else if(c.status==='unknown')li.append(el('div','note',c.text));
-  li.append(acts(c));return li}
+function row(c){const li=el('li',(c.status==='stopped'?'off ':'')+(c.job?.state||'')),m=el('div');li.title=c.name;m.append(el('div','name',c.title),el('div','ver',version(c)),...port(c));li.append(tile(c),m);const top=[];
+  if(c.status==='current'&&c.running){const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('class','tick');s.setAttribute('role','img');s.setAttribute('aria-label','Up to date');s.innerHTML='<path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="m5 12.5 4.5 4.5L19 7.5"/>';top.push(s)}
+  else if(c.status==='local'&&c.running){const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('class','tick made');s.setAttribute('role','img');s.setAttribute('aria-label','Built on this server');s.innerHTML='<title>Built on this server</title><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m4 11.500 8-7 8 7M6.500 10v9.500h11V10"/>';top.push(s)}
+  li.append(side(c,...top));
+  if(c.job)li.append(el('div','note',c.job.text));else if(c.status==='stopped')0;else if(!c.running)li.append(el('div','note','It keeps restarting'));else if(c.status==='unknown')li.append(el('div','note',c.text));
+  return li}
 async function go(c,b){if(DB.test(c.image)&&!confirm(c.title+' is a database. An update can change how its data is stored, and that can be hard to undo. Update it anyway?'))return;
   b.disabled=true;try{const r=await fetch('api/update/'+encodeURIComponent(c.name),{method:'POST',headers:{'X-Fresh-Cargo':'1'}});if(!r.ok)alert((await r.json()).error)}catch(e){alert('Can\'t reach the server.')}
   last='';load()}

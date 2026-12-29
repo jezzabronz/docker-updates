@@ -127,6 +127,9 @@ class Status(unittest.TestCase):
         s.remote["org/app:1"] = (None, "HTTP 429")
         self.assertIn("429", s.status(box())[1])
 
+    def test_stopped_is_not_offered_updates(self):
+        self.assertEqual(s.status(box(state="exited"))[0], "stopped")
+
     def test_never_goes_backwards(self):
         s.filed["app"] = "org/app:0.9"
         self.assertEqual(s.status(box())[0], "unknown")
@@ -193,7 +196,9 @@ class Web(unittest.TestCase):
 
     def test_page_and_icons(self):
         self.assertNotIn(b"{{icons}}", self.ask("/")[1])
+        self.assertNotIn(b"{{v}}", self.ask("/")[1])
         self.assertEqual(self.ask("/icons/plex.png")[1], b"mine")
+        self.assertEqual(self.ask("/icons/plex.png?v=1.2.3")[1], b"mine")
         self.assertEqual(self.ask("/icons/plex.svg")[0], 404)
         for bad in ("/icons/../server.py", "/icons/..%2fserver.py", "/server.py", "/icons/"):
             self.assertEqual(self.ask(bad)[0], 404, bad)
@@ -220,6 +225,36 @@ class Web(unittest.TestCase):
             self.assertEqual(self.ask("/api/remove-old-images", "POST", X_Fresh_Cargo="1")[0], 202)
             go.assert_called_once()
         s.old.update(count=0, state="")
+
+    def test_actions(self):
+        ok = {"X_Fresh_Cargo": "1"}
+        with mock.patch.object(s, "act") as go:
+            self.assertEqual(self.ask("/api/container/stop/app", "POST")[0], 403)
+            self.assertEqual(self.ask("/api/container/stop/app", "POST", Host="evil.example", **ok)[0], 403)
+            for bad in ("stop/nope", "kill/app", "stop", "stop/", "/app"):
+                self.assertEqual(self.ask("/api/container/" + bad, "POST", **ok)[0], 404, bad)
+            with mock.patch.object(s, "SELF", "abc123"):
+                self.assertEqual(self.ask("/api/container/delete/app", "POST", **ok)[0], 409)
+            go.assert_not_called()
+            self.assertEqual(self.ask("/api/container/stop/app", "POST", **ok)[0], 202)
+            self.assertEqual(self.ask("/api/container/delete/app", "POST", **ok)[0], 409)  # one thing at a time
+            go.assert_called_once()
+
+    def test_delete_keeps_volumes(self):
+        for code, left in ((0, None), (1, "failed")):
+            s.jobs["app"] = {"state": "working", "text": "", "at": 0, "action": True}
+            with mock.patch.object(s, "run", return_value=mock.Mock(returncode=code, stderr="no\n")) as go, mock.patch.object(s, "count_old"):
+                s.act("delete", box())
+            self.assertEqual([a[0] for a in go.call_args_list], [("docker", "stop", "abc123app"), ("docker", "rm", "abc123app")][:2 - code])
+            self.assertEqual(s.jobs.get("app", {}).get("state"), left)
+
+    def test_check_now(self):
+        self.addCleanup(s.wake.clear)
+        self.assertEqual(self.ask("/api/check", "POST")[0], 403)
+        self.assertFalse(s.wake.is_set())
+        self.assertEqual(self.ask("/api/check", "POST", X_Fresh_Cargo="1")[0], 202)
+        self.assertTrue(s.wake.is_set())
+        self.assertTrue(json.loads(self.ask("/api/containers")[1])["checking"])
 
     def test_pick_a_page(self):
         def pick(body, **head):

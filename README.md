@@ -2,17 +2,18 @@
 
 See and update your Docker containers.
 
-One web page with an icon for every running container. When there's a newer image, the card gets an **Update** button. Click it and the page does `docker compose pull` and `docker compose up -d` for that one container.
+One web page with an icon for every container. When there's a newer image, the card gets an **Update** button. Click it and the page does `docker compose pull` and `docker compose up -d` for that one container.
 
 - Shows the installed version of each app
 - Click an app's icon to open its web page. If it has several, you pick one and it's remembered
-- **Logs** on every card
+- **Logs** on every card, and a **⋯** menu to stop, start, restart or delete the container
+- **Check now** when you don't want to wait for the next check
 - Throws stale cargo (old images) overboard and shows how much space you'll get back
-- Never updates or removes anything by itself
+- Never updates, stops or removes anything by itself
 - Works on x86 and ARM servers, including a Raspberry Pi with a 64-bit system
 
 > [!WARNING]
-> **There is no login.** Anyone who can open the page can update your containers, and the container has full control of Docker on your server. Keep it on your home network and never forward its port to the internet. See [Security](#security).
+> **There is no login.** Anyone who can open the page can update, stop and delete your containers, and the container has full control of Docker on your server. Keep it on your home network and never forward its port to the internet. See [Security](#security).
 
 ## Before you start
 
@@ -87,9 +88,9 @@ These go in `.env`. After changing one, run `docker compose up -d`.
 | **Update** button | A newer image is available. |
 | "9 fresh deliveries" | Nine of your apps have an update. |
 | Green tick | You have the newest image for the tag in your compose file. |
-| Built on this server | You built this image yourself, so there's nothing to compare it with. |
+| Small house | You built this image yourself, so there's nothing to compare it with. |
 | Small arrow on an icon | Click the icon to open the app. |
-| **Port 8080** button | The app has several ports and its icon opens this one. Click to change it. |
+| **Port 8080** under the version | The app has several ports and its icon opens this one. Click to change it. |
 | "Built" and a date instead of a version | The image doesn't say which version it is. |
 
 - **It follows your compose file.** If your compose file says `postgres:16`, you're told about new builds of 16, not about 17. To move up, change the file yourself.
@@ -108,6 +109,14 @@ If you set a `link` for the app in `config/apps.json`, that's used instead and y
 ### Logs
 
 **Logs** shows the last 500 lines and keeps up with new ones. Scroll up and it stays where you are. For anything older, run `docker logs <container>`.
+
+### Stop, start, restart and delete
+
+These are in the **⋯** menu on each card. Stopped containers move to their own section at the bottom, where the menu has **Start**.
+
+- **Stop** lasts until you start the container again, unless its compose file says `restart: always`, which also starts it when Docker restarts.
+- **Delete** asks first. It removes the container but keeps its volumes, folders and image, so `docker compose up -d` in its folder brings it back. Anything saved only inside the container is lost.
+- This page can't stop or delete itself.
 
 ### Stale cargo: remove old images
 
