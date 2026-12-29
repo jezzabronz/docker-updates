@@ -8,7 +8,7 @@ One web page with an icon for every container. When there's a newer image, the c
 - Click an app's icon to open its web page. If it has several, you pick one and it's remembered
 - **Logs** on every card, and a **⋯** menu to stop, start, restart or delete the container
 - **Check now** when you don't want to wait for the next check
-- Throws stale cargo (old images) overboard and shows how much space you'll get back
+- Throws stale cargo (old images) overboard and shows how much space you'll get back. Watch it go over the side
 - Never updates, stops or removes anything by itself
 - Works on x86 and ARM servers, including a Raspberry Pi with a 64-bit system
 

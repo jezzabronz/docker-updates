@@ -67,6 +67,8 @@ a.tile:hover,button.tile:hover{transform:scale(1.06)}
 @media(prefers-reduced-motion:no-preference) and (hover:hover){#new li:hover{transform:translateY(-3px);border-color:var(--gold2)}.btn:hover::after{left:120%;transition:left .6s}}
 @media(max-width:520px){#new{grid-template-columns:1fr 1fr;gap:10px}#new li{padding:20px 12px 12px;border-radius:18px}.rows{grid-template-columns:1fr}#meter{flex-basis:100%}}
 #old{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;margin:22px 0 14px;padding:14px 16px 14px 20px;border:1px solid var(--edge);border-radius:16px;background:var(--card)}
+#old{overflow:hidden}#sea{flex:0 0 calc(100% + 36px);width:calc(100% + 36px);height:clamp(190px,24vw,270px);margin:-14px -16px 0 -20px;background:linear-gradient(#bfe3ff,#fff1cf)}
+@media(prefers-color-scheme:dark){#sea{background:linear-gradient(#0c1730,#2b3a63 70%,#6b5a6e)}}
 #old b{font-weight:620}#old p{margin:2px 0 0;color:var(--dim);font-size:14px;max-width:70ch}#old.failed p{color:var(--bad)}#old.done p{color:var(--ok)}
 #old button{width:auto;margin:0;padding:0 20px;background:none;box-shadow:none;border:1.5px solid var(--gold2);color:var(--ink);font-variant-numeric:tabular-nums}
 #old button::after{display:none}#old button:disabled{opacity:.6;cursor:default}
@@ -100,7 +102,7 @@ dialog h2{margin:0;font-size:19px;overflow-wrap:anywhere}dialog p{margin:4px 0 0
 <div id="brand"><img src="icons/fresh-cargo.svg?v={{v}}" alt="">Fresh Cargo<p><span id="version"></span><a href="https://github.com/jezzabronz/fresh-cargo" target="_blank" rel="noopener">GitHub</a></p></div>
 <header><div><h1 id="sum" role="status">Checking your containers</h1><p id="when"></p></div><button id="check" class="act">Check now</button><div id="meter" hidden><p id="count"></p><div><i id="bar"></i></div></div></header>
 <section><ul id="new"></ul></section>
-<section id="old" hidden><div><b id="oldname"></b><p id="oldtext" role="status"></p></div><button id="oldgo" class="btn"></button></section>
+<section id="old" hidden><canvas id="sea" aria-hidden="true" hidden></canvas><div><b id="oldname"></b><p id="oldtext" role="status"></p></div><button id="oldgo" class="btn"></button></section>
 <section id="s2" hidden><h2 id="h2">Everything else</h2><ul id="rest" class="rows"></ul></section>
 <section id="s3" hidden><h2>Stopped</h2><ul id="off" class="rows"></ul></section>
 </main>
@@ -136,14 +138,59 @@ async function load(){clearTimeout(timer);let quick=false;
   catch(e){$('#sum').textContent='Can\'t reach the server';$('#when').textContent='Trying again';last=''}
   timer=setTimeout(load,quick?2000:30000)}
 const size=b=>{const u=['bytes','kB','MB','GB','TB'];let k=0;while(b>=999.5&&k<4){b/=1000;k++}return(k&&b<99.5?b.toFixed(1):Math.round(b))+' '+u[k]};
-let olds;
-function drawOld(o){olds=o;const w=o.state==='working',s=o.count>1?'s':'';$('#old').hidden=!o.count&&!o.state;$('#old').className=o.state;
+let olds,trip;
+// Stale cargo goes overboard: a ship sails in, tips its containers into the sea and leaves. A long removal gets more ships.
+function setSail(count){const cv=$('#sea'),g=cv.getContext('2d'),R=Math.random;
+  if(trip||matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+  const me=trip={over:''},dark=matchMedia('(prefers-color-scheme:dark)').matches,PAINT=['#1d9a5b','#e2503a','#2467c9','#f2a922'],CW=25,CH=15;
+  let W,H,u,sea,t=0,prev=0,x,speed,tilt=0,rise=0,wait,deck,loose=[],drops=[],smoke=[],puff=0;
+  const load=()=>{x=-110;speed=150;wait=.35;deck=Array.from({length:Math.min(12,count)},(_,i)=>({c:i%4,r:i/4|0,paint:PAINT[(i*7+(i/4|0))%4]}))};
+  const wave=(px,k=0)=>sea+Math.sin(px*.035+t*1.9+k)*3.2+Math.sin(px*.016-t*1.2+k*2)*2.6;
+  const box=(paint,a=1)=>{g.globalAlpha=a;g.fillStyle=paint;g.beginPath();g.roundRect(-CW/2,-CH/2,CW,CH,1.5);g.fill();g.fillStyle='#0003';for(let i=-2;i<3;i++)g.fillRect(i*4.4-.6,-CH/2+2.5,1.2,CH-5);g.globalAlpha=1};
+  const water=(k,paint)=>{g.fillStyle=paint;g.beginPath();g.moveTo(0,H);for(let i=0;i<=W+8;i+=8)g.lineTo(i,wave(i,k));g.lineTo(W+8,H);g.fill()};
+  const place=c=>[-22+c.c*(CW+1.5),-29-CH/2-c.r*(CH+1)];
+  cv.hidden=false;load();cv.scrollIntoView({block:'nearest',behavior:'smooth'});
+  requestAnimationFrame(function frame(now){const dt=Math.min(.04,(now-prev)/1000||0);prev=now;t+=dt;
+    const d=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;if(cv.width!==Math.round(w*d)||cv.height!==Math.round(h*d)){cv.width=Math.round(w*d);cv.height=Math.round(h*d)}
+    u=h/165;W=w/u;H=165;sea=122;g.setTransform(d*u,0,0,d*u,0,0);g.clearRect(0,0,W,H);
+    // Sail in, tip the cargo off, sail away.
+    const stop=Math.max(88,W*.4),leaving=!deck.length&&wait<=0||me.over==='failed';
+    if(leaving)speed=Math.min(260,speed+190*dt);else speed=Math.min(150,Math.max(0,(stop-x)*2.4));
+    x+=speed*dt;const there=!leaving&&stop-x<6;
+    tilt+=((there&&deck.length?.13:0)-tilt)*Math.min(1,dt*3);rise+=((1-deck.length/Math.min(12,count))*7-rise)*Math.min(1,dt*2);
+    const sy=wave(x)-rise,sa=tilt+Math.sin(t*1.7)*.018,cos=Math.cos(sa),sin=Math.sin(sa);
+    if(there&&(wait-=dt)<=0&&deck.length){let i=0;deck.forEach((c,k)=>{const b=deck[i];if(c.r>b.r||c.r===b.r&&c.c>b.c)i=k});
+      const c=deck.splice(i,1)[0],[px,py]=place(c);loose.push({x:x+px*cos-py*sin,y:sy+px*sin+py*cos,vx:78+R()*50-c.c*9,vy:-95-R()*45,a:sa,va:2+R()*4,paint:c.paint,wet:0});wait=deck.length?.3:.9}
+    else if(there&&!deck.length)wait-=dt;
+    if(x>W+120&&!loose.length){if(me.over){cv.hidden=true;trip=null;return}load()}
+    if((puff-=dt)<0){puff=.22;const px=-52,py=-68;smoke.push({x:x+px*cos-py*sin,y:sy+px*sin+py*cos,s:2.5,l:1})}
+    if(dark){g.fillStyle='#fff9';for(let i=0;i<26;i++){g.globalAlpha=.35+.3*Math.sin(t*2+i*3);g.fillRect((i*97.3)%W,(i*31.7)%72+6,1,1)}g.globalAlpha=1}
+    g.fillStyle=dark?'#fff3c9':'#ffd25a';g.beginPath();g.arc(W-46,32,12,0,7);g.fill();
+    g.strokeStyle=dark?'#cdd8ee':'#4a5a75';g.lineWidth=1.3;g.lineCap='round';for(let i=0;i<3;i++){const bx=(t*(13+i*4)+i*W/2.6)%(W+30)-15,by=28+i*13+Math.sin(t+i)*4,f=2.5+Math.sin(t*7+i*2)*2;g.beginPath();g.moveTo(bx-6,by-f);g.quadraticCurveTo(bx-2,by-f-1,bx,by);g.quadraticCurveTo(bx+2,by-f-1,bx+6,by-f);g.stroke()}
+    water(2,dark?'#1d4f8f':'#63b1ee');
+    smoke=smoke.filter(s=>(s.l-=dt*.6)>0);for(const s of smoke){s.x-=9*dt;s.y-=11*dt;s.s+=4*dt;g.globalAlpha=s.l*.45;g.fillStyle=dark?'#aab6cc':'#8794aa';g.beginPath();g.arc(s.x,s.y,s.s,0,7);g.fill()}g.globalAlpha=1;
+    g.save();g.translate(x,sy);g.rotate(sa);
+    g.fillStyle='#e2503a';g.fillRect(-56,-69,9,13);g.fillStyle='#16243d';g.fillRect(-56,-69,9,4);
+    g.fillStyle=dark?'#e6ecf6':'#fff';g.fillRect(-65,-57,27,30);g.fillStyle='#16243d';for(let i=0;i<3;i++)g.fillRect(-61+i*7.5,-51,5,5);
+    for(const c of deck){const [px,py]=place(c);g.save();g.translate(px,py);box(c.paint);g.restore()}
+    g.fillStyle=dark?'#0c1526':'#16243d';g.beginPath();g.moveTo(-78,-28);g.lineTo(88,-28);g.quadraticCurveTo(80,2,62,24);g.lineTo(-62,24);g.quadraticCurveTo(-76,0,-78,-28);g.fill();
+    g.fillStyle='#f2a922';g.fillRect(-73,-20,155,2.4);g.fillStyle='#fff';g.font='650 9px Instrument,system-ui,sans-serif';g.fillText('FRESH CARGO',-50,-6);g.restore();
+    loose=loose.filter(c=>c.wet<3.2&&c.x<W+40);
+    for(const c of loose){const top=wave(c.x);
+      if(!c.wet){c.vy+=300*dt;if(c.y>top-2){c.wet=.001;for(let i=0;i<22;i++)drops.push({x:c.x+(R()-.5)*CW,y:top,vx:(R()-.5)*95,vy:-45-R()*115,s:.9+R()*1.7});c.vy=55;c.vx*=.25;c.va*=.35}}
+      else{c.wet+=dt;const float=c.wet<1.5;c.vy+=((float?(top+1-c.y)*7:16)-c.vy)*Math.min(1,dt*4);c.vx*=1-dt;c.va*=1-dt*1.5;if(!float&&R()<dt*9)drops.push({x:c.x+(R()-.5)*16,y:c.y-6,vx:0,vy:-14,s:.8+R(),bubble:1})}
+      c.x+=c.vx*dt;c.y+=c.vy*dt;c.a+=c.va*dt;g.save();g.translate(c.x,c.y);g.rotate(c.a);box(c.paint,Math.min(1,(3.2-c.wet)*1.2));g.restore()}
+    g.globalAlpha=.8;water(0,dark?'#17427c':'#2f8fe0');g.globalAlpha=1;
+    drops=drops.filter(p=>p.bubble?p.y>wave(p.x):p.y<wave(p.x)+3||p.vy<0);g.fillStyle=dark?'#a9d2ff':'#fff';
+    for(const p of drops){if(!p.bubble)p.vy+=300*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;g.globalAlpha=p.bubble?.5:.9;g.beginPath();g.arc(p.x,p.y,p.s,0,7);g.fill()}g.globalAlpha=1;
+    requestAnimationFrame(frame)})}
+function drawOld(o){olds=o;const w=o.state==='working';if(trip&&!w)trip.over=o.state==='failed'?'failed':'done';const s=o.count>1?'s':'';$('#old').hidden=!o.count&&!o.state;$('#old').className=o.state;
   $('#oldname').textContent=o.state==='done'?'Stale cargo overboard':o.count+' piece'+s+' of stale cargo';
   $('#oldtext').textContent=w?'Removing. This can take a few minutes.':o.state==='done'?size(o.text)+' freed':o.state==='failed'?'Could not remove them: '+o.text:'Old image'+s+' left behind by updates. No container uses '+(s?'them.':'it.');
   const b=$('#oldgo');b.hidden=!o.count;b.disabled=w;b.textContent=w?'Removing':'Throw it overboard ('+size(o.bytes)+')'}
 $('#oldgo').onclick=async()=>{const o=olds;
   if(!confirm('Remove '+o.count+' old image'+(o.count>1?'s':'')+' and free at least '+size(o.bytes)+'?\n\nYour containers and their data are not touched. To go back to an older version later, you would need to download it again.'+(o.built?'\n\n'+o.built+(o.built>1?' of them were':' of them was')+' built on this server and can\'t be downloaded again.':'')))return;
-  $('#oldgo').disabled=true;try{const r=await fetch('api/remove-old-images',{method:'POST',headers:{'X-Fresh-Cargo':'1'}});if(!r.ok)alert((await r.json()).error)}catch(e){alert('Can\'t reach the server.')}
+  $('#oldgo').disabled=true;try{const r=await fetch('api/remove-old-images',{method:'POST',headers:{'X-Fresh-Cargo':'1'}});if(r.ok)setSail(o.count);else alert((await r.json()).error)}catch(e){alert('Can\'t reach the server.')}
   load()};
 function draw(l){const f=document.activeElement?.dataset?.key,big=l.filter(c=>c.status==='update'||c.job&&!c.job.action),off=l.filter(c=>c.status==='stopped'&&!big.includes(c)),rest=l.filter(c=>!big.includes(c)&&!off.includes(c)).sort((a,b)=>(b.status==='unknown')-(a.status==='unknown'));
   $('#new').replaceChildren(...big.map(card));$('#rest').replaceChildren(...rest.map(row));$('#s2').hidden=!rest.length;$('#off').replaceChildren(...off.map(row));$('#s3').hidden=!off.length;$('#h2').hidden=!big.length;
