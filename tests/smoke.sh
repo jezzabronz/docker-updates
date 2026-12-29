@@ -6,19 +6,22 @@ T=$(mktemp -d); IMG=fresh-cargo-smoke; PORT=${SMOKE_PORT:-18102}; APP=fresh-carg
 NEW=nginx:1.27-alpine; OLD=nginx:1.27.0-alpine
 had=$(docker images -q "$NEW"; docker images -q "$OLD")
 [ -z "$had" ] || { echo "nginx 1.27 is already on this machine, so this test won't touch it"; exit 1; }
+bad() { echo "FAIL $1"; exit 1; }
 clean() {
   code=$?
   [ $code = 0 ] || docker logs --tail 30 "$IMG" 2>&1 || true
   docker rm -f "$IMG" >/dev/null 2>&1 || true
   (cd "$T/app" 2>/dev/null && docker compose down -v >/dev/null 2>&1) || true
-  docker rmi "$NEW" "$OLD" "$IMG" >/dev/null 2>&1 || true
+  docker rmi "$NEW" "$OLD" "${OLDID:-$OLD}" "$IMG" >/dev/null 2>&1 || true
   rm -rf "$T"
 }
 trap clean EXIT
 docker build -q -t "$IMG" . >/dev/null & build=$!
 docker pull -q "$OLD" >/dev/null
 wait $build
+OLDID=$(docker image inspect -f "{{.Id}}" "$OLD")
 docker tag "$OLD" "$NEW"
+docker rmi "$OLD" >/dev/null   # so the update leaves an image with no name, as in real life
 mkdir "$T/app"
 echo 'WORD=kept' > "$T/app/.env"
 cat > "$T/app/docker-compose.yml" <<Y
@@ -43,5 +46,16 @@ until_is "c.get('link')" "http://{host}:18103/" "finds the web page"
 curl -fs -X POST -H 'X-Fresh-Cargo: 1' "http://127.0.0.1:$PORT/api/update/$APP" >/dev/null
 until_is "(c.get('job') or {}).get('state')" done "updates it"
 until_is "c.get('status')" current "shows it as up to date"
-[ "$(docker exec "$APP" sh -c 'echo $WORD; cat /anon/file' | tr '\n' ' ')" = "kept data " ] && echo "ok   settings and data kept"
-docker exec "$APP" nginx -v 2>&1 | grep -qv '1\.27\.0$' && echo "ok   newer version running"
+[ "$(docker exec "$APP" sh -c 'echo $WORD; cat /anon/file' | tr '\n' ' ')" = "kept data " ] || bad "settings and data kept"; echo "ok   settings and data kept"
+docker exec "$APP" nginx -v 2>&1 | grep -qv '1\.27\.0$' || bad "newer version running"; echo "ok   newer version running"
+# Removing old images affects the whole machine, so this part only runs on GitHub's throwaway one.
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  old() { curl -fs "http://127.0.0.1:$PORT/api/containers" | python3 -c "import json,sys; o=json.load(sys.stdin)['old']; print($1)"; }
+  [ "$(old "o['count'] > 0 and o['bytes'] > 0")" = True ] || bad "counts old images"; echo "ok   counts old images"
+  docker tag "$NEW" keep-me:1
+  curl -fs -X POST -H 'X-Fresh-Cargo: 1' "http://127.0.0.1:$PORT/api/remove-old-images" >/dev/null
+  for i in $(seq 60); do [ "$(old "o['state']")" = done ] && break; sleep 1; done
+  [ "$(old "o['state'] == 'done' and o['count'] == 0 and o['text'] > 0")" = True ] || bad "removes them and says how much was freed"; echo "ok   removes them and says how much was freed"
+  docker image inspect keep-me:1 >/dev/null && docker exec "$APP" true || bad "named images and containers untouched"; echo "ok   named images and containers untouched"
+  docker rmi keep-me:1 >/dev/null
+fi

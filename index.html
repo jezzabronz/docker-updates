@@ -63,11 +63,18 @@ button:active{transform:translateY(1px)}
 @keyframes fly{0%{opacity:1;transform:rotate(var(--r)) translateX(26px) scale(.6)}60%{opacity:1}to{opacity:0;transform:rotate(var(--r)) translateX(92px) scale(2)}}
 @media(prefers-reduced-motion:no-preference) and (hover:hover){#new li:hover{transform:translateY(-3px);border-color:var(--gold2)}button:hover::after{left:120%;transition:left .6s}}
 @media(max-width:520px){#new{grid-template-columns:1fr 1fr;gap:10px}#new li{padding:20px 12px 12px;border-radius:18px}#rest{grid-template-columns:1fr}#meter{flex-basis:100%}}
+#old{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 24px;margin-top:22px;padding:14px 16px 14px 20px;border:1px solid var(--edge);border-radius:16px;background:var(--card)}
+#old b{font-weight:620}#old p{margin:2px 0 0;color:var(--dim);font-size:14px;max-width:70ch}#old.failed p{color:var(--bad)}#old.done p{color:var(--ok)}
+#old button{width:auto;margin:0;padding:0 20px;background:none;box-shadow:none;border:1.5px solid var(--gold2);color:var(--ink);font-variant-numeric:tabular-nums}
+#old button::after{display:none}#old button:disabled{opacity:.6;cursor:default}
+@media(hover:hover){#old button:not(:disabled):hover{background:linear-gradient(180deg,var(--gold1),var(--gold2));color:var(--ongold)}}
+@media(max-width:520px){#old button{width:100%}}
 [hidden]{display:none!important}
 </style></head><body><main>
 <div id="brand"><img src="icons/fresh-cargo.svg" alt="">Fresh Cargo</div>
 <header><div><h1 id="sum" role="status">Checking your containers</h1><p id="when"></p></div><div id="meter" hidden><p id="count"></p><div><i id="bar"></i></div></div></header>
 <section><ul id="new"></ul></section>
+<section id="old" hidden><div><b id="oldname"></b><p id="oldtext" role="status"></p></div><button id="oldgo"></button></section>
 <section id="s2" hidden><h2 id="h2">Everything else</h2><ul id="rest"></ul></section>
 </main>
 <script>
@@ -87,7 +94,7 @@ const version=c=>c.version?'Version '+c.version:c.made?built(c.made):'';
 let last='',timer,was={};
 async function load(){clearTimeout(timer);let quick=false;
   try{const r=await fetch('api/containers'),d=await r.json();if(!r.ok)throw Error(d.error);
-    const l=d.containers.map(c=>({...c,link:c.link.replace('{host}',d.address||location.hostname)})),n=l.filter(c=>c.status==='update').length;quick=l.some(busy)||!d.checked;
+    const l=d.containers.map(c=>({...c,link:c.link.replace('{host}',d.address||location.hostname)})),n=l.filter(c=>c.status==='update').length;quick=l.some(busy)||!d.checked||d.old.state==='working';drawOld(d.old);
     $('#sum').textContent=!d.checked?'Checking for updates':n?n+(n>1?' fresh deliveries':' fresh delivery'):'All your cargo is fresh';
     $('#when').textContent=d.checked?(n?n+(n>1?' updates are':' update is')+' ready to install. ':'Every app is up to date. ')+'Checked at '+new Date(d.checked*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'This takes a few seconds';
     const can=l.filter(c=>c.status==='update'||c.status==='current'),ok=can.length-n;$('#meter').hidden=!d.checked||!can.length;
@@ -96,6 +103,16 @@ async function load(){clearTimeout(timer);let quick=false;
     const now=JSON.stringify(l);if(now!==last){last=now;draw(l)}}
   catch(e){$('#sum').textContent='Can\'t reach the server';$('#when').textContent='Trying again';last=''}
   timer=setTimeout(load,quick?2000:30000)}
+const size=b=>{const u=['bytes','kB','MB','GB','TB'];let k=0;while(b>=999.5&&k<4){b/=1000;k++}return(k&&b<99.5?b.toFixed(1):Math.round(b))+' '+u[k]};
+let olds;
+function drawOld(o){olds=o;const w=o.state==='working',s=o.count>1?'s':'';$('#old').hidden=!o.count&&!o.state;$('#old').className=o.state;
+  $('#oldname').textContent=o.state==='done'?'Old images removed':o.count+' old image'+s;
+  $('#oldtext').textContent=w?'Removing. This can take a few minutes.':o.state==='done'?size(o.text)+' freed':o.state==='failed'?'Could not remove them: '+o.text:'Left behind by updates. No container uses '+(s?'them.':'it.');
+  const b=$('#oldgo');b.hidden=!o.count;b.disabled=w;b.textContent=w?'Removing':'Remove old images ('+size(o.bytes)+')'}
+$('#oldgo').onclick=async()=>{const o=olds;
+  if(!confirm('Remove '+o.count+' old image'+(o.count>1?'s':'')+' and free at least '+size(o.bytes)+'?\n\nYour containers and their data are not touched. To go back to an older version later, you would need to download it again.'+(o.built?'\n\n'+o.built+(o.built>1?' of them were':' of them was')+' built on this server and can\'t be downloaded again.':'')))return;
+  $('#oldgo').disabled=true;try{const r=await fetch('api/remove-old-images',{method:'POST',headers:{'X-Fresh-Cargo':'1'}});if(!r.ok)alert((await r.json()).error)}catch(e){alert('Can\'t reach the server.')}
+  load()};
 function draw(l){const f=document.activeElement?.dataset?.key,big=l.filter(c=>c.status==='update'||c.job),rest=l.filter(c=>!big.includes(c)).sort((a,b)=>(b.status==='unknown')-(a.status==='unknown'));
   $('#new').replaceChildren(...big.map(card));$('#rest').replaceChildren(...rest.map(row));$('#s2').hidden=!rest.length;$('#h2').hidden=!big.length;
   was=Object.fromEntries(l.map(c=>[c.name,c.job?.state]));

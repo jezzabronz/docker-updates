@@ -1,5 +1,5 @@
 """One page: an icon per running container, and an Update button when its image has a newer version."""
-import ipaddress, json, os, re, ssl, subprocess, threading, time, urllib.error, urllib.parse, urllib.request
+import http.client, ipaddress, json, os, re, socket, ssl, subprocess, threading, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -22,6 +22,7 @@ updating = threading.Lock()    # one update at a time
 remote = {}                    # image name -> (digest or None, error)
 jobs = {}                      # container name -> {"state": "waiting|working|done|failed", "text": ...}
 checked = {"at": 0}
+old = {"count": 0, "bytes": 0, "built": 0, "state": "", "text": "", "at": 0}   # images left behind by updates
 links = {}                     # container id -> the web page found on its ports
 tries = {}                     # container id -> how many times its ports have been tried
 
@@ -282,6 +283,7 @@ def checker():
                     filed[c["name"]] = file_image(c)
             check({c["image"] for c in cs if due or c["image"] not in remote})
             if due:
+                count_old()
                 checked["at"] = time.time()
         except Exception as e:
             print("check failed:", e, flush=True)
@@ -353,11 +355,67 @@ def update(name):
             c = next((c for c in containers() if c["name"] == name), None)
             if c:
                 ask_version(c)
+            count_old()
             say(name, "done", "Updated")
         except subprocess.TimeoutExpired:
             say(name, "failed", "It took too long and was stopped")
         except Exception as e:
             say(name, "failed", str(e)[:300])
+
+
+# ---------- Old images ----------
+class Docker(http.client.HTTPConnection):
+    """Docker's own API, which gives exact sizes."""
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect("/var/run/docker.sock")
+
+
+def docker_api(method, path, timeout=120):
+    c = Docker("docker", timeout=timeout)
+    try:
+        c.request(method, path)
+        r = c.getresponse()
+        body = json.loads(r.read() or b"{}")
+        if r.status != 200:
+            raise OSError(body.get("message") or f"Docker answered {r.status}")
+        return body
+    finally:
+        c.close()
+
+
+def is_old(i):
+    """No name and no container, running or stopped. An update leaves the previous image like this."""
+    return not [t for t in i.get("RepoTags") or [] if t != "<none>:<none>"] and i.get("Containers") == 0
+
+
+def count_old():
+    d = docker_api("GET", "/system/df?type=image")
+    # Newer versions of Docker put the list under ImageUsage.
+    images = d.get("Images") or (d.get("ImageUsage") or {}).get("Items") or []
+    gone = [i for i in images if is_old(i)]
+    built = [i for i in gone if not [r for r in i.get("RepoDigests") or [] if not r.startswith("<none>")]]
+    # Parts shared with other images aren't counted, so this is the least that will be freed.
+    with lock:
+        old.update(count=len(gone), built=len(built), bytes=sum(max(0, i["Size"] - max(0, i.get("SharedSize", 0))) for i in gone))
+
+
+def remove_old():
+    with updating:  # never while an update is part way through
+        try:
+            q = urllib.parse.quote(json.dumps({"dangling": ["true"]}))
+            freed = docker_api("POST", "/images/prune?filters=" + q, timeout=1800).get("SpaceReclaimed", 0)
+            state, text = "done", freed
+        except Exception as e:
+            state, text = "failed", str(e)[:300]
+        try:
+            count_old()
+        except Exception as e:
+            print("could not count old images:", e, flush=True)
+        with lock:
+            old.update(state=state, text=text, at=time.time())
+        print("old images:", state, text, flush=True)
 
 
 # ---------- The page ----------
@@ -370,6 +428,9 @@ def listing():
     out = []
     cs = containers()
     with lock:
+        tidy_up = {k: v for k, v in old.items() if k != "at"}
+        if old["state"] == "done" and time.time() - old["at"] > 60:
+            tidy_up["state"] = ""
         for c in cs:
             state, text = status(c)
             j = jobs.get(c["name"])
@@ -386,7 +447,7 @@ def listing():
                 out.append({"name": n, **face(about(n, "")),
                             "link": "", "version": "", "made": "", "image": "", "status": "unknown", "text": "Not running", "running": False,
                             "job": {"state": j["state"], "text": j["text"]}})
-    return {"containers": sorted(out, key=lambda c: c["title"].lower()), "checked": checked["at"], "address": ADDRESS}
+    return {"containers": sorted(out, key=lambda c: c["title"].lower()), "checked": checked["at"], "address": ADDRESS, "old": tidy_up}
 
 
 TYPES = {"svg": "image/svg+xml", "png": "image/png"}
@@ -463,6 +524,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.headers.get("X-Fresh-Cargo") != "1":
             return self.send(403, {"error": "Not allowed"})
+        if self.path == "/api/remove-old-images":
+            with lock:
+                if old["state"] != "working":
+                    if not old["count"]:
+                        return self.send(409, {"error": "There are no old images"})
+                    old.update(state="working", text="")
+                    threading.Thread(target=remove_old).start()
+            return self.send(202, {"ok": True})
         if not self.path.startswith("/api/update/"):
             return self.send(404, {"error": "Not found"})
         name = urllib.parse.unquote(self.path[len("/api/update/"):])

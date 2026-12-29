@@ -110,6 +110,28 @@ class Status(unittest.TestCase):
             self.assertEqual(s.status(box())[0], "unknown")
 
 
+class OldImages(unittest.TestCase):
+    IMAGES = [
+        {"RepoTags": [], "RepoDigests": ["a@sha256:1"], "Containers": 0, "Size": 500, "SharedSize": 100},
+        {"RepoTags": ["<none>:<none>"], "RepoDigests": ["<none>@<none>"], "Containers": 0, "Size": 50, "SharedSize": 0},
+        {"RepoTags": [], "RepoDigests": ["a@sha256:2"], "Containers": 1, "Size": 9000, "SharedSize": 0},
+        {"RepoTags": ["mine:1"], "RepoDigests": [], "Containers": 0, "Size": 9000, "SharedSize": 0},
+        {"RepoTags": None, "RepoDigests": [], "Containers": -1, "Size": 9000, "SharedSize": 0}]
+
+    def test_counts_only_unnamed_and_unused(self):
+        for reply in ({"Images": self.IMAGES}, {"ImageUsage": {"Items": self.IMAGES}}):
+            with mock.patch.object(s, "docker_api", return_value=reply):
+                s.count_old()
+            self.assertEqual((s.old["count"], s.old["bytes"], s.old["built"]), (2, 450, 1))
+
+    def test_asks_docker_for_unnamed_only(self):
+        calls = []
+        with mock.patch.object(s, "docker_api", lambda m, p, timeout=0: calls.append((m, s.urllib.parse.unquote(p))) or {"SpaceReclaimed": 7}):
+            s.remove_old()
+        self.assertEqual(calls[0], ("POST", '/images/prune?filters={"dangling": ["true"]}'))
+        self.assertEqual((s.old["state"], s.old["text"], s.old["count"]), ("done", 7, 0))
+
+
 class Web(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -152,6 +174,19 @@ class Web(unittest.TestCase):
         self.assertEqual(self.ask("/api/update/app", "POST", X_Fresh_Cargo="1")[0], 202)
         self.assertEqual(self.ask("/api/update/app", "POST", X_Fresh_Cargo="1")[0], 202)
         self.update.assert_called_once_with("app")
+
+    def test_remove_old_images(self):
+        s.old.update(count=0, state="")
+        with mock.patch.object(s, "remove_old") as go:
+            self.assertEqual(self.ask("/api/remove-old-images", "POST")[0], 403)
+            self.assertEqual(self.ask("/api/remove-old-images", "POST", Host="evil.example", X_Fresh_Cargo="1")[0], 403)
+            self.assertEqual(self.ask("/api/remove-old-images", "POST", X_Fresh_Cargo="1")[0], 409)
+            go.assert_not_called()
+            s.old.update(count=3)
+            self.assertEqual(self.ask("/api/remove-old-images", "POST", X_Fresh_Cargo="1")[0], 202)
+            self.assertEqual(self.ask("/api/remove-old-images", "POST", X_Fresh_Cargo="1")[0], 202)
+            go.assert_called_once()
+        s.old.update(count=0, state="")
 
     def test_list_has_no_private_details(self):
         d = json.loads(self.ask("/api/containers")[1])
