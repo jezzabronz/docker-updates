@@ -1,0 +1,20 @@
+services:
+  docker-updates:
+    image: ghcr.io/jezzabronz/docker-updates:latest
+    container_name: docker-updates
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8102}:8102"      # there is no login: keep this on your home network
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # used to find each app's web page
+    environment:
+      SERVER_ADDRESS: ${SERVER_ADDRESS:-}
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
+      CHECK_HOURS: ${CHECK_HOURS:-1}
+      FIND_LINKS: ${FIND_LINKS:-1}
+      HOME: ${STACKS_DIR}         # so ~ in your compose files still means your home folder
+      DOCKER_CONFIG: /tmp/docker
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ${STACKS_DIR:?set STACKS_DIR in .env}:${STACKS_DIR}:ro   # must be the same path on both sides
+      - ./config:/config:ro

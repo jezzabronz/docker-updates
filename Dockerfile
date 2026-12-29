@@ -1,0 +1,9 @@
+FROM docker:29-cli
+RUN apk add --no-cache python3
+COPY server.py index.html catalog.json font.woff2 THIRD_PARTY.md /app/
+COPY icons /app/icons
+COPY licences /app/licences
+EXPOSE 8102
+HEALTHCHECK --interval=60s --timeout=5s --start-period=10s CMD ["wget", "-qO-", "http://127.0.0.1:8102/health"]
+ENTRYPOINT []
+CMD ["python3", "-u", "/app/server.py"]

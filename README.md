@@ -1,0 +1,209 @@
+# Docker updates
+
+One web page with an icon for every running container. When there's a newer image, the card gets an **Update** button. Click it and the page does `docker compose pull` and `docker compose up -d` for that one container.
+
+- Shows the installed version of each app
+- Click an app's icon to open its web page
+- Never updates anything by itself
+- Works on x86 and ARM servers, including a Raspberry Pi with a 64-bit system
+
+> [!WARNING]
+> **There is no login.** Anyone who can open the page can update your containers, and the container has full control of Docker on your server. Keep it on your home network and never forward its port to the internet. See [Security](#security).
+
+## Before you start
+
+You need:
+
+- A Linux server with Docker and the Compose plugin. Check with `docker compose version`.
+- Your apps started with Docker Compose. Containers started with `docker run` are shown, but can't be updated from the page.
+- Your compose files under one folder, such as your home folder. (More than one? See [Compose files in several places](#compose-files-in-several-places).)
+
+## Install
+
+**1. Make a folder and download the two files**
+
+```sh
+mkdir -p ~/docker-updates/config
+cd ~/docker-updates
+curl -fLO https://raw.githubusercontent.com/jezzabronz/docker-updates/main/docker-compose.yml
+curl -fL https://raw.githubusercontent.com/jezzabronz/docker-updates/main/env.example -o .env
+```
+
+**2. Find where your compose files are**
+
+```sh
+docker compose ls -a
+```
+
+The last column shows each file. If they look like `/home/sam/plex/docker-compose.yml` and `/home/sam/sonarr/docker-compose.yml`, the folder you want is `/home/sam`.
+
+**3. Edit the settings**
+
+```sh
+nano .env
+```
+
+Set `STACKS_DIR` to that folder. Use the full path, not `~`:
+
+```sh
+STACKS_DIR=/home/sam
+```
+
+Everything else can stay as it is.
+
+**4. Start it**
+
+```sh
+docker compose up -d
+```
+
+**5. Open the page**
+
+Go to `http://<your server's IP address>:8102`. The first check takes up to a minute.
+
+Use the IP address, not a name like `myserver.local`. To use a name, add it to `ALLOWED_HOSTS` first.
+
+## Settings
+
+These go in `.env`. After changing one, run `docker compose up -d`.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `STACKS_DIR` | none, required | The folder that holds your compose files. It's mounted read-only. |
+| `PORT` | `8102` | The port on the server. |
+| `SERVER_ADDRESS` | empty | The IP address used in links to your apps. Empty uses the address you opened the page with. Set it if you use Home Assistant or a reverse proxy. |
+| `CHECK_HOURS` | `1` | Hours between checks. The lowest is `0.25`. |
+| `ALLOWED_HOSTS` | empty | Names the page may be opened by, separated by commas, such as `myserver.local`. |
+| `FIND_LINKS` | `1` | `0` turns off the search for web pages on your containers' ports. |
+
+## Using it
+
+| You see | It means |
+|---|---|
+| **Update** button | A newer image is available. |
+| Green tick | You have the newest image for the tag in your compose file. |
+| Built on this server | You built this image yourself, so there's nothing to compare it with. |
+| Small arrow on an icon | Click the icon to open the app. |
+| "Built" and a date instead of a version | The image doesn't say which version it is. |
+
+- **It follows your compose file.** If your compose file says `postgres:16`, you're told about new builds of 16, not about 17. To move up, change the file yourself.
+- **Updating uses the compose file as it is now.** Any edits you've made since the container started are applied too.
+- **Databases ask first.** A new database version can change how data is stored, which can be hard to undo. Back up first, and give databases a fixed version in your compose files.
+- **Old images are kept**, so you can go back. `docker image prune` clears them when you want the space.
+
+## Names, icons and links
+
+Common apps are recognised by their image. To change anything, make `config/apps.json`. The names on the left are container names, as shown by `docker ps`:
+
+```json
+{
+  "my-app": {
+    "title": "My App",
+    "icon": "my-app",
+    "link": ":3000/dashboard"
+  },
+  "sonarr": { "link": "https://sonarr.example.com" },
+  "worker": { "link": "" }
+}
+```
+
+| Key | What it does |
+|---|---|
+| `title` | The name on the card. |
+| `icon` | An icon's file name without `.svg` or `.png`. Put your own in `config/icons/`. |
+| `fill` | `true` if the picture should fill its whole tile. |
+| `link` | A port and path on this server (`:3000/dashboard`), a full address, or `""` for no link. |
+| `version` | A command run inside the container to get its version, such as `["myapp", "--version"]`. |
+
+You only need the keys you want to change. After editing, run `docker compose restart`.
+
+Any missing commas or brackets are reported in `docker compose logs`, and the file is ignored until they're fixed.
+
+## Update this page
+
+The page can't update itself. In its folder, run:
+
+```sh
+docker compose pull && docker compose up -d
+```
+
+## Home Assistant
+
+You can put the page inside Home Assistant with the [Ingress](https://github.com/lovelylain/hass_ingress) integration, which also puts it behind your Home Assistant login. Add this to `configuration.yaml`, using your own server's address:
+
+```yaml
+ingress:
+  docker_updates:
+    title: Docker Updates
+    icon: mdi:docker
+    require_admin: true
+    url: http://192.168.1.10:8102
+    headers:
+      Host: 192.168.1.10:8102
+```
+
+Then set `SERVER_ADDRESS=192.168.1.10` in this page's `.env` and run `docker compose up -d`, so the links still go to your server.
+
+## Compose files in several places
+
+Add a line under `volumes:` in `docker-compose.yml` for each extra folder. The path must be the same on both sides:
+
+```yaml
+      - /opt/stacks:/opt/stacks:ro
+```
+
+## Security
+
+- The page controls Docker through `/var/run/docker.sock`. Anything that controls Docker can control the whole server.
+- There's no login, so it's as private as your network. If you want to use it from outside, use a VPN, or a reverse proxy that asks for a login first.
+- Behind a reverse proxy, add the name you use to `ALLOWED_HOSTS`.
+- It answers only to IP addresses and allowed names, and refuses update requests from other websites open in your browser.
+- Your compose folder is mounted read-only. It can still read everything in there, including `.env` files, because Compose needs them.
+- To find links, it opens the web page on your containers' published ports once when they start. To show versions, it runs a version command inside some known apps. The commands are listed in `catalog.json`.
+- It contacts the registries your images come from. It sends nothing anywhere else.
+
+## If something isn't right
+
+**"Its compose file can't be read"**
+The file is outside `STACKS_DIR`, or it has an error. Run `docker compose config` in the app's folder to check. Stacks made in Portainer's own editor are stored inside Portainer, so they can't be updated from here.
+
+**"Its compose file says" a different image**
+The container is running a different image or tag from the one in its file. Updating could take it backwards, so the page won't. Correct the file, run `docker compose up -d` in that folder, and the button will come back.
+
+**"Could not check: HTTP 401"**
+The image is private. Only public images can be checked.
+
+**"Could not check: HTTP 429"**
+The registry is limiting how often you can ask. It will try again at the next check. A higher `CHECK_HOURS` helps.
+
+**"Open this page by the server's IP address"**
+You used a name. Use the IP address, or add the name to `ALLOWED_HOSTS`.
+
+**"Updated, but it is not staying up"**
+The new version keeps stopping. See why with `docker logs <container>`. To go back, set the older version in its compose file and run `docker compose up -d`.
+
+**An icon has no link, or goes to the wrong page**
+Set `link` in `config/apps.json`. If no icons have links, a firewall on the server may be blocking containers from reaching its ports.
+
+**Anything else**
+Look at `docker compose logs` in the `docker-updates` folder.
+
+## Remove it
+
+```sh
+cd ~/docker-updates
+docker compose down
+```
+
+Then delete the folder. Your other containers aren't affected.
+
+## Develop
+
+```sh
+python3 -m unittest discover tests   # quick checks, no Docker needed
+sh tests/smoke.sh                    # builds the image and does a real update on a throwaway container
+```
+
+Pushing a tag such as `v1.2.3` runs both, then publishes the image.
+
+Icons and typeface: see [THIRD_PARTY.md](THIRD_PARTY.md).

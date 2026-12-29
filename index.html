@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Docker updates</title><link rel="icon" href="icons/docker.svg">
+<style>
+@font-face{font-family:Instrument;src:url(font.woff2) format("woff2");font-weight:400 700;font-display:swap}
+:root{color-scheme:light dark;--bg:#e9edf3;--glow:#fff;--card:#fff;--edge:#d5dce6;--ink:#141c28;--dim:#55637a;--tile:#fff;--gold1:#ffd36b;--gold2:#f2a922;--ongold:#2b1b00;--ok:#137a4b;--bad:#b3261e;--track:#d3dae5;--badge:#141c28;--shade:0 1px 2px #1b2a4414,0 10px 28px #1b2a4414;--halo:.28}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1017;--glow:#17233a;--card:#131b27;--edge:#243044;--ink:#edf2fa;--dim:#94a3ba;--tile:#f3f6fb;--ok:#5fd6a0;--bad:#ff9c92;--track:#243044;--badge:#3a4a66;--shade:0 1px 0 #ffffff0a inset,0 14px 34px #0006;--halo:.42}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(1100px 460px at 50% -120px,var(--glow),transparent) no-repeat,var(--bg);color:var(--ink);font:15px/1.4 Instrument,system-ui,sans-serif}
+main{max-width:1480px;margin:auto;padding:28px clamp(14px,3vw,36px) 56px}
+header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:16px 32px;margin-bottom:28px}
+h1{font-size:clamp(26px,3.4vw,38px);line-height:1.1;letter-spacing:-.025em;font-weight:650;margin:0;text-wrap:balance}
+header p{margin:6px 0 0;color:var(--dim)}
+#meter{flex:0 1 300px;min-width:200px}
+#meter div{height:8px;border-radius:9px;background:var(--track);overflow:hidden}
+#meter i{display:block;height:100%;width:0;border-radius:9px;background:linear-gradient(90deg,var(--gold2),var(--gold1));transition:width .8s cubic-bezier(.2,.8,.2,1)}
+#meter p{margin:0 0 8px;font-size:14px;font-variant-numeric:tabular-nums}
+h2{font-size:17px;font-weight:620;letter-spacing:-.01em;margin:34px 0 14px}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+#new{grid-template-columns:repeat(auto-fill,minmax(212px,1fr))}
+#rest{grid-template-columns:repeat(auto-fill,minmax(278px,1fr));gap:10px}
+li{position:relative;overflow:hidden;background:var(--card);border:1px solid var(--edge)}
+/* Each card is lit by its own app's icon: a blurred copy sits behind everything. */
+.halo{position:absolute;top:-46px;left:50%;width:190px;height:190px;margin-left:-95px;object-fit:contain;filter:blur(34px) saturate(1.7);opacity:var(--halo);pointer-events:none}
+#new li{border-radius:20px;padding:24px 16px 16px;display:flex;flex-direction:column;align-items:center;text-align:center;box-shadow:var(--shade);transition:transform .2s,border-color .2s}
+#rest li{border-radius:16px;padding:12px 14px 12px 12px;display:grid;grid-template-columns:52px 1fr auto;gap:0 14px;align-items:center}
+.tile{position:relative;display:grid;place-items:center;width:76px;height:76px;border-radius:20px;background:var(--tile);box-shadow:0 0 0 1px #0f1b3014,0 8px 20px #0a142633;color:#141c28;font-size:28px;font-weight:650;text-decoration:none;transition:transform .2s}
+.tile img{display:block;width:50px;height:50px;object-fit:contain}
+.fill img{width:100%;height:100%;border-radius:inherit}
+.fill{overflow:visible}
+#rest .tile{width:52px;height:52px;border-radius:14px;font-size:20px;box-shadow:0 0 0 1px #0f1b3014}
+#rest .tile img{width:34px;height:34px}
+#rest .fill img{width:52px;height:52px;border-radius:14px}
+#new .fill img{width:76px;height:76px;border-radius:20px}
+a.tile::after{content:"";position:absolute;right:-6px;bottom:-6px;width:22px;height:22px;border-radius:50%;border:2px solid var(--card);background:var(--badge) url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="%23fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7M9 7h8v8"/></svg>') center/12px no-repeat}
+#rest a.tile::after{width:19px;height:19px;background-size:10px}
+a.tile:hover{transform:scale(1.06)}
+:focus-visible{outline:3px solid var(--gold2);outline-offset:3px}
+.name{position:relative;font-weight:620;font-size:16.5px;letter-spacing:-.01em;line-height:1.25;overflow-wrap:anywhere}
+#new .name{margin-top:16px}
+#rest .name{font-size:15px}
+.ver{position:relative;color:var(--dim);font-size:14px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#new .ver{margin-bottom:auto}
+.note{position:relative;font-size:14px;color:var(--dim);overflow-wrap:anywhere}
+#new .note{margin-top:16px;min-height:46px;display:grid;place-items:center}
+#rest .note{grid-column:2/-1;font-size:13px}
+.failed .note{color:var(--bad)}
+.done .note{color:var(--ok);font-weight:620}
+.tick{width:20px;height:20px;color:var(--ok)}
+.here{font-size:12.5px;color:var(--dim);text-align:right;line-height:1.25;max-width:76px}
+button{position:relative;overflow:hidden;margin-top:16px;width:100%;min-height:46px;border:0;border-radius:13px;background:linear-gradient(180deg,var(--gold1),var(--gold2));box-shadow:0 1px 0 #fff8 inset,0 6px 16px #f2a92233;color:var(--ongold);font:640 15px Instrument,system-ui,sans-serif;cursor:pointer}
+button::after{content:"";position:absolute;inset:0 auto 0 -60%;width:40%;background:linear-gradient(100deg,transparent,#fffb,transparent);transform:skewX(-18deg)}
+button:active{transform:translateY(1px)}
+@property --a{syntax:"<angle>";inherits:false;initial-value:0deg}
+.ring{position:absolute;inset:-7px;border-radius:27px;padding:3px;background:conic-gradient(from var(--a),transparent 25%,var(--gold2),var(--gold1));-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0)}
+.spark{position:absolute;left:50%;top:50%;width:9px;height:9px;margin:-4.5px;opacity:0;background:var(--c);clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%)}
+@media(prefers-reduced-motion:no-preference){
+.ring{animation:turn 1.3s linear infinite}
+.spark{animation:fly .95s cubic-bezier(.1,.7,.3,1) forwards}
+}
+@keyframes turn{to{--a:360deg}}
+@keyframes fly{0%{opacity:1;transform:rotate(var(--r)) translateX(26px) scale(.6)}60%{opacity:1}to{opacity:0;transform:rotate(var(--r)) translateX(92px) scale(2)}}
+@media(prefers-reduced-motion:no-preference) and (hover:hover){#new li:hover{transform:translateY(-3px);border-color:var(--gold2)}button:hover::after{left:120%;transition:left .6s}}
+@media(max-width:520px){#new{grid-template-columns:1fr 1fr;gap:10px}#new li{padding:20px 12px 12px;border-radius:18px}#rest{grid-template-columns:1fr}#meter{flex-basis:100%}}
+[hidden]{display:none!important}
+</style></head><body><main>
+<header><div><h1 id="sum" role="status">Checking your containers</h1><p id="when"></p></div><div id="meter" hidden><p id="count"></p><div><i id="bar"></i></div></div></header>
+<section><ul id="new"></ul></section>
+<section id="s2" hidden><h2 id="h2">Everything else</h2><ul id="rest"></ul></section>
+</main>
+<script>
+const ICONS={{icons}},$=s=>document.querySelector(s);
+const el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e};
+const DB=/(^|\/)(mysql|mariadb|postgres|mongo|influxdb)(:|$)/;
+const busy=c=>!!c.job&&/waiting|working/.test(c.job.state);
+// The icon named for the app, or else the best match on the container and image name.
+function icon(c){const has=n=>ICONS.find(f=>f.replace(/\.\w+$/,'')===n),all=(c.name+' '+c.image).toLowerCase();
+  return(c.icon&&has(c.icon))||ICONS.filter(f=>all.includes(f.replace(/\.\w+$/,''))).sort((a,b)=>b.length-a.length)[0]}
+function tile(c){const f=icon(c),t=el(c.link?'a':'span','tile'+(c.fill?' fill':''));
+  if(c.link){t.href=c.link;t.target='_blank';t.rel='noopener';t.setAttribute('aria-label','Open '+c.title);t.title='Open '+c.title;t.dataset.key='open '+c.name}else t.setAttribute('aria-hidden','true');
+  if(f){const i=new Image;i.src='icons/'+encodeURIComponent(f);i.alt='';t.append(i)}else t.append(c.title[0].toUpperCase());
+  if(busy(c))t.append(el('span','ring'));return t}
+const built=d=>'Built '+new Date(d+'T00:00').toLocaleDateString([],{day:'numeric',month:'short',year:'numeric'});
+const version=c=>c.version?'Version '+c.version:c.made?built(c.made):'';
+let last='',timer,was={};
+async function load(){clearTimeout(timer);let quick=false;
+  try{const r=await fetch('api/containers'),d=await r.json();if(!r.ok)throw Error(d.error);
+    const l=d.containers.map(c=>({...c,link:c.link.replace('{host}',d.address||location.hostname)})),n=l.filter(c=>c.status==='update').length;quick=l.some(busy)||!d.checked;
+    $('#sum').textContent=!d.checked?'Checking for updates':n?n+(n>1?' updates':' update')+' ready':'Everything is up to date';
+    $('#when').textContent=d.checked?'Checked at '+new Date(d.checked*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'This takes a few seconds';
+    const can=l.filter(c=>c.status==='update'||c.status==='current'),ok=can.length-n;$('#meter').hidden=!d.checked||!can.length;
+    $('#count').textContent=ok+' of '+can.length+' up to date';$('#bar').style.width=ok/(can.length||1)*100+'%';
+    document.title=(n?'('+n+') ':'')+'Docker updates';
+    const now=JSON.stringify(l);if(now!==last){last=now;draw(l)}}
+  catch(e){$('#sum').textContent='Can\'t reach the server';$('#when').textContent='Trying again';last=''}
+  timer=setTimeout(load,quick?2000:30000)}
+function draw(l){const f=document.activeElement?.dataset?.key,big=l.filter(c=>c.status==='update'||c.job),rest=l.filter(c=>!big.includes(c)).sort((a,b)=>(b.status==='unknown')-(a.status==='unknown'));
+  $('#new').replaceChildren(...big.map(card));$('#rest').replaceChildren(...rest.map(row));$('#s2').hidden=!rest.length;$('#h2').hidden=!big.length;
+  was=Object.fromEntries(l.map(c=>[c.name,c.job?.state]));
+  if(f)document.querySelector(`[data-key="${CSS.escape(f)}"]`)?.focus()}
+function card(c){const li=el('li',c.job?.state),j=c.job,f=icon(c),t=tile(c);li.title=c.name;
+  if(f){const h=new Image;h.src='icons/'+encodeURIComponent(f);h.alt='';h.className='halo';li.append(h)}
+  if(j?.state==='done'&&was[c.name]&&was[c.name]!=='done')for(let k=0;k<14;k++){const s=el('span','spark');s.style.cssText=`--r:${k*360/14}deg;--c:${k%2?'#ffd36b':'#f2a922'};animation-delay:${k%3*60}ms`;t.append(s)}
+  li.append(t,el('div','name',c.title),el('div','ver',version(c)));
+  if(j)li.append(el('div','note',j.text));
+  if(c.status==='update'&&!busy(c)){const b=el('button','',j?'Try again':'Update');b.dataset.key='go '+c.name;b.setAttribute('aria-label',b.textContent+' '+c.title);b.onclick=()=>go(c,b);li.append(b)}
+  return li}
+function row(c){const li=el('li'),m=el('div');li.title=c.name;m.append(el('div','name',c.title),el('div','ver',version(c)));li.append(tile(c),m);
+  if(c.status==='current'&&c.running){const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('class','tick');s.setAttribute('role','img');s.setAttribute('aria-label','Up to date');s.innerHTML='<path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="m5 12.5 4.5 4.5L19 7.5"/>';li.append(s)}
+  else if(c.status==='local')li.append(el('div','here','Built on this server'));
+  if(!c.running)li.append(el('div','note','It keeps restarting'));else if(c.status==='unknown')li.append(el('div','note',c.text));
+  return li}
+async function go(c,b){if(DB.test(c.image)&&!confirm(c.title+' is a database. An update can change how its data is stored, and that can be hard to undo. Update it anyway?'))return;
+  b.disabled=true;try{const r=await fetch('api/update/'+encodeURIComponent(c.name),{method:'POST',headers:{'X-Docker-Updates':'1'}});if(!r.ok)alert((await r.json()).error)}catch(e){alert('Can\'t reach the server.')}
+  last='';load()}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});load();
+</script></body></html>
