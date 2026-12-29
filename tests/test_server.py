@@ -145,12 +145,12 @@ class Web(unittest.TestCase):
 
     def test_update_button(self):
         self.assertEqual(self.ask("/api/update/app", "POST")[0], 403)
-        self.assertEqual(self.ask("/api/update/app", "POST", Host="evil.example", X_Docker_Updates="1")[0], 403)
-        self.assertEqual(self.ask("/api/update/nope", "POST", X_Docker_Updates="1")[0], 404)
-        self.assertEqual(self.ask("/api/update/new", "POST", X_Docker_Updates="1")[0], 409)
+        self.assertEqual(self.ask("/api/update/app", "POST", Host="evil.example", X_Fresh_Cargo="1")[0], 403)
+        self.assertEqual(self.ask("/api/update/nope", "POST", X_Fresh_Cargo="1")[0], 404)
+        self.assertEqual(self.ask("/api/update/new", "POST", X_Fresh_Cargo="1")[0], 409)
         self.update.assert_not_called()
-        self.assertEqual(self.ask("/api/update/app", "POST", X_Docker_Updates="1")[0], 202)
-        self.assertEqual(self.ask("/api/update/app", "POST", X_Docker_Updates="1")[0], 202)
+        self.assertEqual(self.ask("/api/update/app", "POST", X_Fresh_Cargo="1")[0], 202)
+        self.assertEqual(self.ask("/api/update/app", "POST", X_Fresh_Cargo="1")[0], 202)
         self.update.assert_called_once_with("app")
 
     def test_list_has_no_private_details(self):

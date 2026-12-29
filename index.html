@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Docker updates</title><link rel="icon" href="icons/docker.svg">
+<title>Fresh Cargo</title><link rel="icon" href="icons/fresh-cargo.svg">
 <style>
 @font-face{font-family:Instrument;src:url(font.woff2) format("woff2");font-weight:400 700;font-display:swap}
 :root{color-scheme:light dark;--bg:#e9edf3;--glow:#fff;--card:#fff;--edge:#d5dce6;--ink:#141c28;--dim:#55637a;--tile:#fff;--gold1:#ffd36b;--gold2:#f2a922;--ongold:#2b1b00;--ok:#137a4b;--bad:#b3261e;--track:#d3dae5;--badge:#141c28;--shade:0 1px 2px #1b2a4414,0 10px 28px #1b2a4414;--halo:.28}
@@ -10,6 +10,7 @@ body{margin:0;min-height:100vh;background:radial-gradient(1100px 460px at 50% -1
 main{max-width:1480px;margin:auto;padding:28px clamp(14px,3vw,36px) 56px}
 header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:16px 32px;margin-bottom:28px}
 h1{font-size:clamp(26px,3.4vw,38px);line-height:1.1;letter-spacing:-.025em;font-weight:650;margin:0;text-wrap:balance}
+#brand{display:flex;align-items:center;gap:10px;margin-bottom:22px;font-size:17px;font-weight:650;letter-spacing:-.01em}#brand img{width:32px;height:32px}
 header p{margin:6px 0 0;color:var(--dim)}
 #meter{flex:0 1 300px;min-width:200px}
 #meter div{height:8px;border-radius:9px;background:var(--track);overflow:hidden}
@@ -64,6 +65,7 @@ button:active{transform:translateY(1px)}
 @media(max-width:520px){#new{grid-template-columns:1fr 1fr;gap:10px}#new li{padding:20px 12px 12px;border-radius:18px}#rest{grid-template-columns:1fr}#meter{flex-basis:100%}}
 [hidden]{display:none!important}
 </style></head><body><main>
+<div id="brand"><img src="icons/fresh-cargo.svg" alt="">Fresh Cargo</div>
 <header><div><h1 id="sum" role="status">Checking your containers</h1><p id="when"></p></div><div id="meter" hidden><p id="count"></p><div><i id="bar"></i></div></div></header>
 <section><ul id="new"></ul></section>
 <section id="s2" hidden><h2 id="h2">Everything else</h2><ul id="rest"></ul></section>
@@ -86,11 +88,11 @@ let last='',timer,was={};
 async function load(){clearTimeout(timer);let quick=false;
   try{const r=await fetch('api/containers'),d=await r.json();if(!r.ok)throw Error(d.error);
     const l=d.containers.map(c=>({...c,link:c.link.replace('{host}',d.address||location.hostname)})),n=l.filter(c=>c.status==='update').length;quick=l.some(busy)||!d.checked;
-    $('#sum').textContent=!d.checked?'Checking for updates':n?n+(n>1?' updates':' update')+' ready':'Everything is up to date';
-    $('#when').textContent=d.checked?'Checked at '+new Date(d.checked*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'This takes a few seconds';
+    $('#sum').textContent=!d.checked?'Checking for updates':n?n+(n>1?' fresh deliveries':' fresh delivery'):'All your cargo is fresh';
+    $('#when').textContent=d.checked?(n?n+(n>1?' updates are':' update is')+' ready to install. ':'Every app is up to date. ')+'Checked at '+new Date(d.checked*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'This takes a few seconds';
     const can=l.filter(c=>c.status==='update'||c.status==='current'),ok=can.length-n;$('#meter').hidden=!d.checked||!can.length;
     $('#count').textContent=ok+' of '+can.length+' up to date';$('#bar').style.width=ok/(can.length||1)*100+'%';
-    document.title=(n?'('+n+') ':'')+'Docker updates';
+    document.title=(n?'('+n+') ':'')+'Fresh Cargo';
     const now=JSON.stringify(l);if(now!==last){last=now;draw(l)}}
   catch(e){$('#sum').textContent='Can\'t reach the server';$('#when').textContent='Trying again';last=''}
   timer=setTimeout(load,quick?2000:30000)}
@@ -111,7 +113,7 @@ function row(c){const li=el('li'),m=el('div');li.title=c.name;m.append(el('div',
   if(!c.running)li.append(el('div','note','It keeps restarting'));else if(c.status==='unknown')li.append(el('div','note',c.text));
   return li}
 async function go(c,b){if(DB.test(c.image)&&!confirm(c.title+' is a database. An update can change how its data is stored, and that can be hard to undo. Update it anyway?'))return;
-  b.disabled=true;try{const r=await fetch('api/update/'+encodeURIComponent(c.name),{method:'POST',headers:{'X-Docker-Updates':'1'}});if(!r.ok)alert((await r.json()).error)}catch(e){alert('Can\'t reach the server.')}
+  b.disabled=true;try{const r=await fetch('api/update/'+encodeURIComponent(c.name),{method:'POST',headers:{'X-Fresh-Cargo':'1'}});if(!r.ok)alert((await r.json()).error)}catch(e){alert('Can\'t reach the server.')}
   last='';load()}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});load();
 </script></body></html>

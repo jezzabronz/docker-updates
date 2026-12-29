@@ -1,4 +1,6 @@
-# Docker updates
+# Fresh Cargo
+
+See and update your Docker containers.
 
 One web page with an icon for every running container. When there's a newer image, the card gets an **Update** button. Click it and the page does `docker compose pull` and `docker compose up -d` for that one container.
 
@@ -23,10 +25,10 @@ You need:
 **1. Make a folder and download the two files**
 
 ```sh
-mkdir -p ~/docker-updates/config
-cd ~/docker-updates
-curl -fLO https://raw.githubusercontent.com/jezzabronz/docker-updates/main/docker-compose.yml
-curl -fL https://raw.githubusercontent.com/jezzabronz/docker-updates/main/env.example -o .env
+mkdir -p ~/fresh-cargo/config
+cd ~/fresh-cargo
+curl -fLO https://raw.githubusercontent.com/jezzabronz/fresh-cargo/main/docker-compose.yml
+curl -fL https://raw.githubusercontent.com/jezzabronz/fresh-cargo/main/env.example -o .env
 ```
 
 **2. Find where your compose files are**
@@ -81,6 +83,7 @@ These go in `.env`. After changing one, run `docker compose up -d`.
 | You see | It means |
 |---|---|
 | **Update** button | A newer image is available. |
+| "9 fresh deliveries" | Nine of your apps have an update. |
 | Green tick | You have the newest image for the tag in your compose file. |
 | Built on this server | You built this image yourself, so there's nothing to compare it with. |
 | Small arrow on an icon | Click the icon to open the app. |
@@ -133,9 +136,9 @@ You can put the page inside Home Assistant with the [Ingress](https://github.com
 
 ```yaml
 ingress:
-  docker_updates:
-    title: Docker Updates
-    icon: mdi:docker
+  fresh_cargo:
+    title: Fresh Cargo
+    icon: mdi:package-variant-closed
     require_admin: true
     url: http://192.168.1.10:8102
     headers:
@@ -186,12 +189,12 @@ The new version keeps stopping. See why with `docker logs <container>`. To go ba
 Set `link` in `config/apps.json`. If no icons have links, a firewall on the server may be blocking containers from reaching its ports.
 
 **Anything else**
-Look at `docker compose logs` in the `docker-updates` folder.
+Look at `docker compose logs` in the `fresh-cargo` folder.
 
 ## Remove it
 
 ```sh
-cd ~/docker-updates
+cd ~/fresh-cargo
 docker compose down
 ```
 

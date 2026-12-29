@@ -1,7 +1,7 @@
 services:
-  docker-updates:
-    image: ghcr.io/jezzabronz/docker-updates:latest
-    container_name: docker-updates
+  fresh-cargo:
+    image: ghcr.io/jezzabronz/fresh-cargo:latest
+    container_name: fresh-cargo
     restart: unless-stopped
     ports:
       - "${PORT:-8102}:8102"      # there is no login: keep this on your home network

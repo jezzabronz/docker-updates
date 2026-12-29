@@ -2,7 +2,7 @@
 # Builds the image, then really updates a throwaway container from an old image to a new one.
 set -eu
 cd "$(dirname "$0")/.."
-T=$(mktemp -d); IMG=docker-updates-smoke; PORT=${SMOKE_PORT:-18102}; APP=docker-updates-smoke-app
+T=$(mktemp -d); IMG=fresh-cargo-smoke; PORT=${SMOKE_PORT:-18102}; APP=fresh-cargo-smoke-app
 NEW=nginx:1.27-alpine; OLD=nginx:1.27.0-alpine
 had=$(docker images -q "$NEW"; docker images -q "$OLD")
 [ -z "$had" ] || { echo "nginx 1.27 is already on this machine, so this test won't touch it"; exit 1; }
@@ -40,7 +40,7 @@ print($1)"; }
 until_is() { for i in $(seq 90); do [ "$(field "$1" 2>/dev/null)" = "$2" ] && { echo "ok   $3"; return; }; sleep 1; done; echo "FAIL $3: $(field "$1")"; exit 1; }
 until_is "c.get('status')" update "sees the update"
 until_is "c.get('link')" "http://{host}:18103/" "finds the web page"
-curl -fs -X POST -H 'X-Docker-Updates: 1' "http://127.0.0.1:$PORT/api/update/$APP" >/dev/null
+curl -fs -X POST -H 'X-Fresh-Cargo: 1' "http://127.0.0.1:$PORT/api/update/$APP" >/dev/null
 until_is "(c.get('job') or {}).get('state')" done "updates it"
 until_is "c.get('status')" current "shows it as up to date"
 [ "$(docker exec "$APP" sh -c 'echo $WORD; cat /anon/file' | tr '\n' ' ')" = "kept data " ] && echo "ok   settings and data kept"

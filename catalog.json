@@ -10,7 +10,7 @@
   "deluge": {"title": "Deluge", "icon": "deluge", "port": 8112},
   "docker-adsb-ultrafeeder": {"title": "ADS-B Ultrafeeder", "icon": "ultrafeeder", "port": 80, "version": ["readsb", "--version"]},
   "docker-flightradar24": {"title": "Flightradar24 Feeder", "icon": "flightradar24", "port": 8754, "version": ["fr24feed", "--version"]},
-  "docker-updates": {"title": "Docker Updates", "icon": "docker"},
+  "fresh-cargo": {"title": "Fresh Cargo", "icon": "fresh-cargo"},
   "dozzle": {"title": "Dozzle", "icon": "dozzle", "port": 8080},
   "duplicati": {"title": "Duplicati", "icon": "duplicati", "port": 8200},
   "eclipse-mosquitto": {"title": "Mosquitto", "icon": "mosquitto"},

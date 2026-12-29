@@ -42,7 +42,7 @@ def read_json(path):
 
 CATALOG = read_json(os.path.join(HERE, "catalog.json"))   # image name -> what is known about that app
 APPS = read_json(os.path.join(CONFIG, "apps.json"))       # container name -> the owner's own settings, which win
-TILES = {"clock", "speed", "network"}                     # icons that fill their tile
+TILES = {"clock", "speed", "network", "fresh-cargo"}                     # icons that fill their tile
 versions = {}                  # container id -> version, for the apps that have to be asked
 filed = {}                     # container name -> the image its compose file names, or None if that can't be read
 
@@ -203,7 +203,7 @@ def split_image(image):
 
 
 def ask(url, token=None):
-    head = {"Accept": ACCEPT, "User-Agent": "docker-updates"}
+    head = {"Accept": ACCEPT, "User-Agent": "fresh-cargo"}
     if token:
         head["Authorization"] = "Bearer " + token
     return urllib.request.urlopen(urllib.request.Request(url, headers=head, method="HEAD"), timeout=20)
@@ -461,7 +461,7 @@ class Handler(BaseHTTPRequestHandler):
         # Browsers won't let another site send this header, so a stray web page can't press the button.
         if not self.local():
             return
-        if self.headers.get("X-Docker-Updates") != "1":
+        if self.headers.get("X-Fresh-Cargo") != "1":
             return self.send(403, {"error": "Not allowed"})
         if not self.path.startswith("/api/update/"):
             return self.send(404, {"error": "Not found"})
@@ -484,5 +484,5 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     threading.Thread(target=checker, daemon=True).start()
-    print(f"Docker updates on port {PORT}", flush=True)
+    print(f"Fresh Cargo on port {PORT}", flush=True)
     ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
