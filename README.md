@@ -206,4 +206,6 @@ sh tests/smoke.sh                    # builds the image and does a real update o
 
 Pushing a tag such as `v1.2.3` runs both, then publishes the image.
 
-Icons and typeface: see [THIRD_PARTY.md](THIRD_PARTY.md).
+## Licence
+
+[MIT](LICENSE). The app icons and typeface have their own licences: see [THIRD_PARTY.md](THIRD_PARTY.md).
