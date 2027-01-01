@@ -102,7 +102,7 @@ These go in `.env`. After changing one, run `docker compose up -d`.
 
 ### Choose a version
 
-Click the version on a card, pick one from the list, and choose **Install and pin**. It downloads that version, writes it in the app's compose file and restarts the app. It stays there until you change it.
+Click the version on a card, or **Change version** in its **⋯** menu. Scroll the list to the one you want, newer or older, and choose **Install and pin**. It downloads that version, writes it in the app's compose file and restarts the app. It stays there until you change it.
 
 - **To get new versions again**, pick a name such as `latest` under **Follow new versions**. That installs the newest version straight away.
 - **Only the version in that app's `image:` line changes.** Comments and everything else stay as they are. If the download fails, nothing is changed.

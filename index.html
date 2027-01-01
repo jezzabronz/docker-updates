@@ -93,8 +93,9 @@ dialog h2{margin:0;font-size:19px;overflow-wrap:anywhere}dialog p{margin:4px 0 0
 #actions b{display:block;font-weight:620}#actions span{color:var(--dim);font-size:13.5px}#actions .danger b{color:var(--bad)}
 .head{display:flex;align-items:center;gap:4px;min-height:27px}.more{min-width:27px;letter-spacing:.5px}
 .held{color:var(--held);font-weight:560}.rows .behind,#new .behind{border-color:var(--held)}.pin{width:20px;height:20px;color:var(--held)}
-#version-pick select{width:100%;min-height:46px;margin-top:6px;padding:0 12px;border:1px solid var(--edge);border-radius:13px;background:var(--bg);color:inherit;font:inherit}
-#version-pick label{display:block;margin-top:18px;font-weight:620}#vhelp{min-height:4.2em;margin-top:10px}#vgo:disabled{opacity:.45;cursor:default}
+#version-pick select{width:100%;min-height:46px;margin-top:8px;padding:8px;border:1px solid var(--edge);border-radius:13px;background:var(--bg);color:inherit;font:inherit}
+#version-pick label{display:block;margin-top:18px;font-weight:620}#vlist option{padding:6px 8px;border-radius:8px}#vlist optgroup{color:var(--dim);font-size:13.5px}#vlist option{color:var(--ink);font-size:15px}
+#vhelp{min-height:4.2em;margin-top:10px}#vgo:disabled{opacity:.45;cursor:default}
 .off .tile{filter:grayscale(1);opacity:.65}
 #logs{width:min(1100px,calc(100vw - 28px));height:min(760px,calc(100dvh - 28px))}#logs[open]{display:flex;flex-direction:column}
 #logtext{flex:1;min-height:0;overflow:auto;margin:16px 0 0;padding:14px;border-radius:13px;background:#0a0e14;color:#dbe3ef;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -111,7 +112,7 @@ dialog h2{margin:0;font-size:19px;overflow-wrap:anywhere}dialog p{margin:4px 0 0
 </main>
 <dialog id="pick" aria-labelledby="pickname"><div class="top"><div><h2 id="pickname"></h2><p id="picktext"></p></div><button class="act" data-close>Close</button></div><ul id="pages"></ul></dialog>
 <dialog id="menu" aria-labelledby="menuname"><div class="top"><div><h2 id="menuname"></h2><p id="menutext"></p></div><button class="act" data-close>Close</button></div><div id="actions"></div></dialog>
-<dialog id="version-pick" aria-labelledby="vname"><div class="top"><div><h2 id="vname"></h2><p id="vnow" role="status"></p></div><button class="act" data-close>Close</button></div><div id="vform" hidden><label for="vlist">Version</label><select id="vlist"></select><p id="vhelp"></p><button id="vgo" class="btn"></button></div></dialog>
+<dialog id="version-pick" aria-labelledby="vname"><div class="top"><div><h2 id="vname"></h2><p id="vnow" role="status"></p></div><button class="act" data-close>Close</button></div><div id="vform" hidden><label for="vlist" id="vlabel"></label><select id="vlist" size="9"></select><p id="vhelp"></p><button id="vgo" class="btn"></button></div></dialog>
 <dialog id="logs" aria-labelledby="logname"><div class="top"><div><h2 id="logname"></h2><p id="logstate" role="status"></p></div><button class="act" data-close>Close</button></div><pre id="logtext" tabindex="0"></pre></dialog>
 <script>
 const ICONS={{icons}},$=s=>document.querySelector(s);
@@ -217,13 +218,15 @@ async function choose(c){picked=c;offer=null;$('#vname').textContent=c.title+' v
   if(d.problem){$('#vnow').textContent=d.problem;return}
   if(!d.versions.length){$('#vnow').textContent='This project doesn\'t publish numbered versions, so there is nothing to pin. It follows '+d.now+'.';return}
   // Which entry is running: the pinned tag, or the one matching the version the app reports.
-  d.at=d.versions.indexOf(d.now);if(d.at<0&&c.version)d.at=d.versions.findIndex(v=>plain(v)===c.version||plain(v).startsWith(c.version+'-'));offer=d;
+  d.at=d.versions.indexOf(d.now);const like=f=>{if(d.at<0&&c.version)d.at=d.versions.findIndex(v=>f(plain(v)))};like(v=>v===c.version);like(v=>v.startsWith(c.version+'-'));like(v=>c.version.startsWith(v+'.'));offer=d;
   $('#vnow').textContent=(c.pinned?'Pinned to '+d.now:'Following '+d.now+(c.version?', now '+c.version:''))+(d.latest?'. The latest is '+d.latest:'');
   const opt=(v,t)=>{const o=el('option','',t);o.value=v;return o},group=(n,l)=>{const g=el('optgroup');g.label=n;g.append(...l);return g};
-  $('#vlist').replaceChildren(group('Pin to one version',d.versions.map((v,i)=>opt(v,v+(v===d.latest?' (latest)':'')+(i===d.at?' (running)':'')))),...(d.follow.length?[group('Follow new versions',d.follow.map(v=>opt(v,v+(v===d.now?' (now)':''))))]:[]));
-  $('#vlist').value=c.pinned?.behind&&d.latest&&!DB.test(c.image)?d.latest:d.at>=0?d.versions[d.at]:d.latest||d.versions[0];$('#vform').hidden=false;explain();$('#vlist').focus()}
-function explain(){const v=$('#vlist').value,d=offer,f=d.follow.includes(v),i=d.versions.indexOf(v),older=!f&&d.at>=0&&i>d.at;$('#vgo').disabled=v===d.now;d.older=older;
-  $('#vhelp').textContent=v===d.now?'This is what it uses now.':f?'Writes '+v+' in its compose file and installs the newest version now. After that, you are offered each new version as it comes out.':(i===d.at?'Keeps the version it has now, by writing it in its compose file.':'Writes '+v+' in its compose file, then downloads and starts it.')+' It stays on this version until you change it.'+(older?' This is older than the one running, and some apps can\'t open data saved by a newer version.':'');
+  $('#vlabel').textContent='Pick from '+d.versions.length+' version'+(d.versions.length>1?'s':'')+(d.versions.length>6?'. Scroll for older ones':'');
+  $('#vlist').replaceChildren(...(d.follow.length?[group('Follow new versions',d.follow.map(v=>opt(v,v+(v===d.now?' (now)':''))))]:[]),group('Install and pin one version',d.versions.map((v,i)=>opt(v,v+(v===d.latest?' (latest)':'')+(i===d.at?' (running)':'')))));
+  // Start at the one running, so older and newer ones are in view around it.
+  const l=$('#vlist');l.value=d.at>=0?d.versions[d.at]:'';$('#vform').hidden=false;explain();l.focus();const o=l.selectedOptions[0];if(o)l.scrollTop=o.offsetTop-l.offsetTop-l.clientHeight/2}
+function explain(){const v=$('#vlist').value,d=offer,f=d.follow.includes(v),i=d.versions.indexOf(v),older=!f&&d.at>=0&&i>d.at;$('#vgo').disabled=!v||v===d.now;d.older=older;if(!v||v===d.now){$('#vhelp').textContent=v?'This is the one it uses now. Pick another to change it.':'Pick the version you want.';$('#vgo').textContent='Pick a version';return}
+  $('#vhelp').textContent=f?'Writes '+v+' in its compose file and installs the newest version now. After that, you are offered each new version as it comes out.':(i===d.at?'This is the one running now, so pinning it changes nothing else. Pick another to change version.':'Writes '+v+' in its compose file, then downloads and starts it.')+' It stays on this version until you change it.'+(older?' This is older than the one running, and some apps can\'t open data saved by a newer version.':'');
   $('#vgo').textContent=f?'Follow '+v:i===d.at?'Pin '+v:'Install and pin '+v}
 $('#vlist').onchange=explain;$('#version-pick').onclose=()=>{picked=null};
 $('#vgo').onclick=async()=>{const c=picked,tag=$('#vlist').value,same=offer.versions.indexOf(tag)===offer.at;
@@ -236,6 +239,7 @@ function menu(c){const on=c.status!=='stopped',add=(t,x,f,cls)=>{const b=el('but
   if(on){add('Restart','Stops it and starts it again.',()=>act('restart',c));
     add('Stop','It stays off until you start it.'+door,()=>{if(!door||confirm('Stop '+c.title+'?'+door))act('stop',c)})}
   else add('Start','Starts it again with the same settings.',()=>act('start',c));
+  if(canPick(c))add('Change version','Go back to an older one, pin one, or follow new ones.',()=>choose(c));
   add('Delete','Removes the container. Its volumes and folders are kept.',()=>{
     if(confirm('Delete the container '+c.name+'?\n\nIts volumes, folders and image are kept. Anything it saved only inside itself is lost.'+door+(c.compose?'\n\nTo bring it back, run docker compose up -d in its folder.':'\n\nIt was not made with a compose file, so you would have to set it up again yourself.')))act('delete',c)},'danger');
   $('#menu').showModal()}
