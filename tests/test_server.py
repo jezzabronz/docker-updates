@@ -275,6 +275,32 @@ class Web(unittest.TestCase):
         with mock.patch.object(s, "choose", side_effect=OSError("read-only")):
             self.assertEqual(pick('{"port": 1}', **ok), 500)
 
+    def test_choose_a_version(self):
+        def put(body, **head):
+            c = http.client.HTTPConnection("127.0.0.1", self.srv.server_port, timeout=5)
+            c.request("POST", "/api/version/app", body, headers=head)
+            r = c.getresponse(); r.read(); c.close()
+            return r.status
+        ok = {"X-Fresh-Cargo": "1"}
+        s.offers["org/app:1"] = {"at": s.time.time(), "versions": ["1.2.0"], "latest": "1.2.0", "follow": ["latest"]}
+        self.addCleanup(s.offers.clear)
+        with mock.patch.object(s, "why_not", return_value="") as why, mock.patch.object(s, "change") as go:
+            self.assertEqual(json.loads(self.ask("/api/versions/app")[1])["versions"], ["1.2.0"])
+            self.assertEqual(self.ask("/api/versions/nope")[0], 404)
+            self.assertEqual(put('{"tag": "1.2.0"}'), 403)
+            self.assertEqual(put('{"tag": "1.2.0"}', Host="evil.example", **ok), 403)
+            for bad in ("", "[]", "{}", '{"tag": 1}'):
+                self.assertEqual(put(bad, **ok), 400, bad)
+            self.assertEqual(put('{"tag": "9.9.9"}', **ok), 409)
+            why.return_value = s.READ_ONLY
+            self.assertEqual(put('{"tag": "1.2.0"}', **ok), 409)
+            self.assertEqual(json.loads(self.ask("/api/versions/app")[1])["problem"], s.READ_ONLY)
+            go.assert_not_called()
+            why.return_value = ""
+            self.assertEqual(put('{"tag": "1.2.0"}', **ok), 202)
+            self.assertEqual(put('{"tag": "latest"}', **ok), 409)  # busy
+            go.assert_called_once_with("app", "1.2.0")
+
     def test_logs(self):
         done = mock.Mock(returncode=0, stdout=b"\x1b[32mgreen\x1b[0m \xff\r\n<b>x</b>\n")
         with mock.patch.object(s.subprocess, "run", return_value=done) as go:

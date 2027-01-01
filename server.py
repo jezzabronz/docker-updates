@@ -3,6 +3,8 @@ import html, http.client, ipaddress, json, os, re, socket, ssl, subprocess, thre
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import pin
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.environ.get("CONFIG_DIR") or "/config"
 PORT = 8102
@@ -293,32 +295,104 @@ def split_image(image):
     return host, name if "/" in name else "library/" + name, tag
 
 
-def ask(url, token=None):
-    head = {"Accept": ACCEPT, "User-Agent": "fresh-cargo"}
-    if token:
-        head["Authorization"] = "Bearer " + token
-    return urllib.request.urlopen(urllib.request.Request(url, headers=head, method="HEAD"), timeout=10)
+class Registry:
+    """One image's place in its registry. Signs in as a visitor when asked to, and remembers that."""
+    def __init__(self, host, repo):
+        self.host, self.repo, self.token = host, repo, None
+
+    def ask(self, path, method="GET", timeout=10):
+        head = {"Accept": ACCEPT if method == "HEAD" else "application/json", "User-Agent": "fresh-cargo"}
+        if self.token:
+            head["Authorization"] = "Bearer " + self.token
+        return urllib.request.urlopen(urllib.request.Request(f"https://{self.host}{path}", headers=head, method=method), timeout=timeout)
+
+    def get(self, path, method="GET", timeout=10):
+        try:
+            return self.ask(path, method, timeout)
+        except urllib.error.HTTPError as e:
+            want = dict(re.findall(r'(\w+)="([^"]*)"', e.headers.get("WWW-Authenticate") or ""))
+            if e.code != 401 or not want.get("realm", "").startswith("https://"):
+                raise
+        q = urllib.parse.urlencode({"service": want.get("service", ""), "scope": f"repository:{self.repo}:pull"})
+        with urllib.request.urlopen(want["realm"] + "?" + q, timeout=10) as t:
+            t = json.load(t)
+        self.token = t.get("token") or t.get("access_token")
+        return self.ask(path, method, timeout)
+
+    def digest(self, tag):
+        """What this name points at now. HEAD requests, so nothing is downloaded."""
+        with self.get(f"/v2/{self.repo}/manifests/{tag}", "HEAD") as r:
+            d = r.headers.get("Docker-Content-Digest")
+        if not d:
+            raise ValueError("the registry gave no version")
+        return d
+
+    def tags(self):
+        """Every tag. Large projects have over ten thousand, a thousand to a page."""
+        path, out = f"/v2/{self.repo}/tags/list?n=1000", []
+        for _ in range(60):
+            with self.get(path, timeout=20) as r:
+                out += json.load(r).get("tags") or []
+                more = re.match(r'<([^>]+)>;\s*rel="?next', r.headers.get("Link") or "")
+            if not more:
+                break
+            u = urllib.parse.urlsplit(more[1])    # only ever the same registry
+            path = u.path + "?" + u.query
+        return out
 
 
 def latest(image):
-    """The digest the registry has for this name now. HEAD requests, so nothing is downloaded."""
+    """The digest the registry has for this name now."""
     host, repo, tag = split_image(image)
-    url = f"https://{host}/v2/{repo}/manifests/{tag}"
-    try:
-        r = ask(url)
-    except urllib.error.HTTPError as e:
-        want = dict(re.findall(r'(\w+)="([^"]*)"', e.headers.get("WWW-Authenticate") or ""))
-        if e.code != 401 or not want.get("realm", "").startswith("https://"):
-            raise
-        q = urllib.parse.urlencode({"service": want.get("service", ""), "scope": f"repository:{repo}:pull"})
-        with urllib.request.urlopen(want["realm"] + "?" + q, timeout=10) as t:
-            t = json.load(t)
-        r = ask(url, t.get("token") or t.get("access_token"))
-    with r:
-        d = r.headers.get("Docker-Content-Digest")
-    if not d:
-        raise ValueError("the registry gave no version")
-    return d
+    return Registry(host, repo).digest(tag)
+
+
+# ---------- Which versions there are ----------
+TAGS_FOR = 6 * 3600            # how long a list of versions is kept
+offers = {}                    # image name -> {"at", "versions", "latest", "follow"}
+asking = {}                    # image name -> a lock, so two people asking at once make one request
+asking_lock = threading.Lock()
+
+
+def find_offer(image):
+    host, repo, tag = split_image(image)
+    reg = Registry(host, repo)
+    tags = reg.tags()
+    found, follow = pin.installable(tags, tag), pin.follow(tags, tag)
+    best = pin.newest(found)
+    # Old tags can have odd numbers, and the highest may be a preview. So ask which version the project calls latest.
+    top = [p["tag"] for p in found if not p["early"]][:12]
+    if follow and top:
+        def digest(t):
+            try:
+                return reg.digest(t)
+            except Exception:
+                return None
+        want = digest(follow[0])
+        with ThreadPoolExecutor(6) as pool:
+            same = [t for t, d in zip(top, pool.map(digest, top)) if d and d == want]
+        best = same[0] if same else best
+    return {"at": time.time(), "versions": [p["tag"] for p in found], "latest": best, "follow": follow}
+
+
+def offer(image, fresh=False):
+    """The versions that can be installed in place of this image."""
+    with asking_lock:
+        mine = asking.setdefault(image, threading.Lock())
+    with mine:
+        have = offers.get(image)
+        if not have or fresh or time.time() - have["at"] > TAGS_FOR:
+            have = offers[image] = find_offer(image)
+        return have
+
+
+def pinned(c):
+    """For a container whose compose file holds it at a version: that version, the latest, and whether it is behind."""
+    tag = split_image(c["image"])[2]
+    if not c["digests"] or pin.held(tag) is None:
+        return None
+    new = (offers.get(c["image"]) or {}).get("latest", "")
+    return {"tag": tag, "latest": new, "behind": pin.behind(tag, new)}
 
 
 def check(images):
@@ -373,6 +447,13 @@ def checker():
                 if c["service"] and c["files"] and (due or c["name"] not in filed):
                     filed[c["name"]] = file_image(c)
             check({c["image"] for c in cs if due or c["image"] not in remote})
+            for image in {c["image"] for c in cs if pinned(c)}:
+                if due or image not in offers:
+                    try:
+                        offer(image)
+                    except Exception as e:
+                        print(f"{image}: could not list its versions: {e}", flush=True)
+                        offers.setdefault(image, {"at": 0, "versions": [], "latest": "", "follow": []})
             if due:
                 count_old()
                 checked["at"] = time.time()
@@ -430,38 +511,153 @@ def say(name, state, text=""):
     print(f"{name}: {state} {text}", flush=True)
 
 
-def update(name):
-    with updating:
-        try:
-            c = next((c for c in containers() if c["name"] == name), None)
-            if not c:
-                return say(name, "failed", "It is no longer running")
-            filed[name] = file_image(c)  # the file may have been edited since the last check
-            state, why = status(c)
-            if state != "update":
-                return say(name, "failed", why)
-            for word, args, limit in (("Downloading", ["pull", c["service"]], 3600),
-                                      ("Restarting", ["up", "-d", "--no-deps", c["service"]], 600)):
-                say(name, "working", word)
-                r = compose(c, *args, timeout=limit)
-                if r.returncode:
-                    lines = [x.strip() for x in r.stderr.splitlines() if x.strip()]
-                    return say(name, "failed", f"{word} failed: " + (lines[-1] if lines else "no reason given")[:300])
-            say(name, "working", "Checking it started")
-            time.sleep(8)
-            now = json.loads(run("docker", "inspect", name).stdout or "[]")
-            if not now or now[0]["State"]["Status"] != "running" or now[0]["RestartCount"]:
-                return say(name, "failed", "Updated, but it is not staying up. Check its logs.")
-            check({c["image"]})
-            c = next((c for c in containers() if c["name"] == name), None)
-            if c:
-                ask_version(c)
-            count_old()
-            say(name, "done", "Updated")
-        except subprocess.TimeoutExpired:
-            say(name, "failed", "It took too long and was stopped")
-        except Exception as e:
-            say(name, "failed", str(e)[:300])
+def step(c, word, args, limit):
+    """One docker compose command. Raises with the reason if it fails."""
+    say(c["name"], "working", word)
+    r = compose(c, *args, timeout=limit)
+    if r.returncode:
+        raise OSError(f"{word} failed: " + last_line(r.stderr))
+
+
+def last_line(text):
+    return ([x.strip() for x in text.splitlines() if x.strip()] or ["no reason given"])[-1][:300]
+
+
+def bring_up(c, done):
+    name = c["name"]
+    step(c, "Restarting", ["up", "-d", "--no-deps", c["service"]], 600)
+    say(name, "working", "Checking it started")
+    time.sleep(8)
+    now = json.loads(run("docker", "inspect", name).stdout or "[]")
+    if not now or now[0]["State"]["Status"] != "running" or now[0]["RestartCount"]:
+        raise OSError(f"{done}, but it is not staying up. Check its logs.")
+    c = next((c for c in containers() if c["name"] == name), None)
+    if c:
+        check({c["image"]})
+        filed[name] = file_image(c)
+        ask_version(c)
+    count_old()
+    say(name, "done", done)
+
+
+def one_at_a_time(job):
+    def run_it(name, *args):
+        with updating:
+            try:
+                c = next((c for c in containers() if c["name"] == name), None)
+                if not c:
+                    return say(name, "failed", "It is no longer running")
+                job(c, *args)
+            except subprocess.TimeoutExpired:
+                say(name, "failed", "It took too long and was stopped")
+            except Exception as e:
+                say(name, "failed", str(e)[:400])
+    return run_it
+
+
+@one_at_a_time
+def update(c):
+    filed[c["name"]] = file_image(c)  # the file may have been edited since the last check
+    state, why = status(c)
+    if state != "update":
+        return say(c["name"], "failed", why)
+    step(c, "Downloading", ["pull", c["service"]], 3600)
+    bring_up(c, "Updated")
+
+
+# ---------- Choosing a version ----------
+READ_ONLY = ("Fresh Cargo can't change your compose files, because their folder is mounted read-only. In its own docker-compose.yml, "
+             "remove :ro from the end of the STACKS_DIR line, then run docker compose up -d")
+
+
+def read_file(path):
+    with open(path, encoding="utf-8", newline="") as f:
+        return f.read()
+
+
+def source(c):
+    """The compose file that names this container's image: the last of its files to do so."""
+    for path in reversed(c["files"]):
+        if pin.image_node(read_file(path), c["service"]) is not None:
+            return os.path.realpath(path)
+    raise pin.CantEdit("the image isn't written under this service in its compose file")
+
+
+def why_not(c):
+    """Why this container's version can't be changed here, or ''."""
+    if is_self(c):
+        return "This page can't change its own version. Edit its docker-compose.yml instead"
+    if c["state"] in STOPPED:
+        return "Start it first"
+    if not c["digests"]:
+        return "It was built on this server, so there are no versions to choose from"
+    if not (c["project"] and c["service"] and c["files"]):
+        return "It has no compose file to change"
+    try:
+        path = source(c)
+        pin.with_tag(read_file(path), c["service"], "x")
+    except pin.CantEdit as e:
+        return "Can't change this one: " + str(e)
+    except (OSError, UnicodeDecodeError):
+        return "Its compose file can't be read. It may be outside STACKS_DIR"
+    return "" if os.access(os.path.dirname(path), os.W_OK) and os.access(path, os.W_OK) else READ_ONLY
+
+
+def config_of(c):
+    r = compose(c, "config", "--format", "json", timeout=60)
+    if r.returncode:
+        raise OSError("Its compose file has a problem: " + last_line(r.stderr))
+    return json.loads(r.stdout)
+
+
+def write_tag(c, tag):
+    """Put the tag in the compose file. Docker reads the new file first, to be sure that nothing else in it has changed."""
+    path = source(c)
+    text = read_file(path)
+    new, old = pin.with_tag(text, c["service"], tag)
+    before, spare = config_of(c), os.path.join(os.path.dirname(path), ".fresh-cargo-" + os.path.basename(path))
+    own = os.stat(path)
+    try:
+        # It can hold passwords, so it is never readable by more people than the original.
+        with open(os.open(spare, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8", newline="") as f:
+            f.write(new)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chown(spare, own.st_uid, own.st_gid)
+        os.chmod(spare, own.st_mode & 0o7777)
+        after = config_of({**c, "files": [spare if os.path.realpath(f) == path else f for f in c["files"]]})
+        changed = after["services"][c["service"]]
+        if split_image(changed["image"]) != (*split_image(old)[:2], tag):
+            raise OSError("Nothing was changed, because the compose file didn't give the version that was asked for")
+        changed["image"] = before["services"][c["service"]]["image"]
+        if after != before:
+            raise OSError("Nothing was changed, because other parts of the compose file would have changed too")
+        if read_file(path) != text:
+            raise OSError("Nothing was changed, because someone else was editing the compose file. Try again")
+        os.replace(spare, path)
+    finally:
+        if os.path.exists(spare):
+            os.remove(spare)
+    print(f"{c['name']}: {path}: {old} is now {tag}", flush=True)
+
+
+@one_at_a_time
+def change(c, tag):
+    why = why_not(c)
+    if why:
+        return say(c["name"], "failed", why)
+    filed[c["name"]] = now = file_image(c)
+    if not now or split_image(now)[:2] != split_image(c["image"])[:2]:
+        return say(c["name"], "failed", "Its compose file names a different image from the one that is running")
+    # Downloaded first, so a version that doesn't exist for this computer changes nothing.
+    say(c["name"], "working", "Downloading")
+    image = (now[:now.rindex(":")] if ":" in now.rsplit("/", 1)[-1] else now) + ":" + tag
+    r = run("docker", "pull", "-q", image, timeout=3600)
+    if r.returncode:
+        return say(c["name"], "failed", "Nothing was changed. Downloading failed: " + last_line(r.stderr))
+    write_tag(c, tag)
+    offers[image] = offers[c["image"]]
+    bring_up(c, ("Pinned to " if pin.held(tag) else "Now following ") + tag)
 
 
 # ---------- Start, stop, restart, delete ----------
@@ -566,14 +762,14 @@ def listing():
             app = about(c["name"], c["image"])
             out.append({"name": c["name"], **face(app), "link": link(c, app),
                         "pages": options(c, app),
-                        "version": versions.get(c["id"]) or c["version"], "made": c["made"], "image": c["image"], "status": state, "text": text, "running": c["state"] == "running", "self": is_self(c), "compose": bool(c["project"] and c["files"]),
+                        "version": versions.get(c["id"]) or c["version"], "made": c["made"], "image": c["image"], "pinned": pinned(c), "status": state, "text": text, "running": c["state"] == "running", "self": is_self(c), "compose": bool(c["project"] and c["files"]),
                         "job": j and {"state": j["state"], "text": j["text"], "action": bool(j.get("action"))}})
         seen = {c["name"] for c in cs}
         # A container is briefly missing while it is being replaced, or gone if the update failed.
         for n, j in jobs.items():
             if n not in seen and j["state"] in ("waiting", "working", "failed"):
                 out.append({"name": n, **face(about(n, "")),
-                            "link": "", "pages": [], "version": "", "made": "", "image": "", "status": "unknown", "text": "Not running", "running": False, "self": False, "compose": True,
+                            "link": "", "pages": [], "version": "", "made": "", "image": "", "pinned": None, "status": "unknown", "text": "Not running", "running": False, "self": False, "compose": True,
                             "job": {"state": j["state"], "text": j["text"], "action": bool(j.get("action"))}})
     return {"containers": sorted(out, key=lambda c: c["title"].lower()), "checked": checked["at"], "checking": checked["busy"], "address": ADDRESS, "old": tidy_up, "version": VERSION}
 
@@ -645,6 +841,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send(200, {"text": text}) if ok else self.send(502, {"error": text.strip()[-300:] or "Docker gave no reason"})
             except Exception as e:
                 return self.send(500, {"error": str(e)[:200]})
+        if self.path.startswith("/api/versions/"):
+            return self.versions(urllib.parse.unquote(self.path[len("/api/versions/"):]))
         if self.path == "/font.woff2":
             with open(os.path.join(HERE, "font.woff2"), "rb") as f:
                 return self.send(200, f.read(), "font/woff2", "max-age=604800")
@@ -677,6 +875,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/api/container/"):
             action, _, name = self.path[len("/api/container/"):].partition("/")
             return self.do_action(action, urllib.parse.unquote(name))
+        if self.path.startswith("/api/version/"):
+            return self.set_version(urllib.parse.unquote(self.path[len("/api/version/"):]))
         if self.path.startswith("/api/page/"):
             return self.pick(urllib.parse.unquote(self.path[len("/api/page/"):]))
         if not self.path.startswith("/api/update/"):
@@ -707,10 +907,49 @@ class Handler(BaseHTTPRequestHandler):
         threading.Thread(target=act, args=(action, c)).start()
         self.send(202, {"ok": True})
 
-    def pick(self, name):
+    def versions(self, name):
+        c = next((c for c in containers() if c["name"] == name), None)
+        if not c:
+            return self.send(404, {"error": "No such container"})
+        why = why_not(c)
+        if why and why != READ_ONLY:
+            return self.send(409, {"error": why})
         try:
-            port = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 1000)))["port"]
+            have = offer(c["image"])
+        except Exception as e:
+            return self.send(502, {"error": "Could not list its versions: " + (f"HTTP {e.code}" if isinstance(e, urllib.error.HTTPError) else str(e) or type(e).__name__)[:200]})
+        self.send(200, {"now": split_image(c["image"])[2], "versions": have["versions"], "latest": have["latest"], "follow": have["follow"], "problem": why})
+
+    def set_version(self, name):
+        tag = self.body("tag")
+        if not isinstance(tag, str):
+            return self.send(400, {"error": "No version given"})
+        c = next((c for c in containers() if c["name"] == name), None)
+        if not c:
+            return self.send(404, {"error": "No such container"})
+        why = why_not(c)
+        if why:
+            return self.send(409, {"error": why})
+        # Only what was offered, so nothing else can be written into a compose file.
+        have = offers.get(c["image"]) or {}
+        if tag not in have.get("versions", []) + have.get("follow", []):
+            return self.send(409, {"error": "That version isn't on the list. Open the list again"})
+        with lock:
+            if jobs.get(name, {}).get("state") in ("waiting", "working"):
+                return self.send(409, {"error": "It is busy. Try again when it has finished."})
+            jobs[name] = {"state": "waiting", "text": "Waiting", "at": time.time()}
+        threading.Thread(target=change, args=(name, tag)).start()
+        self.send(202, {"ok": True})
+
+    def body(self, key):
+        try:
+            return json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 1000)))[key]
         except (ValueError, KeyError, TypeError):
+            return None
+
+    def pick(self, name):
+        port = self.body("port")
+        if port is None:
             return self.send(400, {"error": "No port given"})
         c = next((c for c in containers() if c["name"] == name), None)
         page = c and next((p for p in options(c, about(name, c["image"])) if p["port"] == port), None)

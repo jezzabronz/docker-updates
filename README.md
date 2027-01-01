@@ -6,6 +6,7 @@ One web page with an icon for every container. When there's a newer image, the c
 
 - Shows the installed version of each app
 - Click an app's icon to open its web page. If it has several, you pick one and it's remembered
+- Pick a version from a list to install and pin it, and see when a pinned app falls behind
 - **Logs** on every card, and a **⋯** menu to stop, start, restart or delete the container
 - **Check now** when you don't want to wait for the next check
 - Throws stale cargo (old images) overboard and shows how much space you'll get back. Watch it go over the side
@@ -74,7 +75,7 @@ These go in `.env`. After changing one, run `docker compose up -d`.
 
 | Setting | Default | What it does |
 |---|---|---|
-| `STACKS_DIR` | none, required | The folder that holds your compose files. It's mounted read-only. |
+| `STACKS_DIR` | none, required | The folder that holds your compose files. Fresh Cargo changes a compose file only when you choose a version. |
 | `PORT` | `8102` | The port on the server. |
 | `SERVER_ADDRESS` | empty | The IP address used in links to your apps. Empty uses the address you opened the page with. Set it if you use Home Assistant or a reverse proxy. |
 | `CHECK_HOURS` | `1` | Hours between checks. The lowest is `0.25`. |
@@ -88,15 +89,28 @@ These go in `.env`. After changing one, run `docker compose up -d`.
 | **Update** button | A newer image is available. |
 | "9 fresh deliveries" | Nine of your apps have an update. |
 | Green tick | You have the newest image for the tag in your compose file. |
+| Amber pin | Your compose file holds the app at an older version. The card says which version is the latest. |
 | Small house | You built this image yourself, so there's nothing to compare it with. |
 | Small arrow on an icon | Click the icon to open the app. |
 | **Port 8080** under the version | The app has several ports and its icon opens this one. Click to change it. |
 | "Built" and a date instead of a version | The image doesn't say which version it is. |
 
-- **It follows your compose file.** If your compose file says `postgres:16`, you're told about new builds of 16, not about 17. To move up, change the file yourself.
+- **It follows your compose file.** If your compose file says `postgres:16`, the **Update** button brings new builds of 16, not 17. The card tells you that 17 is out, and you can [choose it](#choose-a-version).
 - **Updating uses the compose file as it is now.** Any edits you've made since the container started are applied too.
 - **Databases ask first.** A new database version can change how data is stored, which can be hard to undo. Back up first, and give databases a fixed version in your compose files.
 - **Old images are kept** until you remove them, so you can go back.
+
+### Choose a version
+
+Click the version on a card, pick one from the list, and choose **Install and pin**. It downloads that version, writes it in the app's compose file and restarts the app. It stays there until you change it.
+
+- **To get new versions again**, pick a name such as `latest` under **Follow new versions**. That installs the newest version straight away.
+- **Only the version in that app's `image:` line changes.** Comments and everything else stay as they are. If the download fails, nothing is changed.
+- **"Latest" is what the project itself calls latest.** Previews and betas are left out, unless you already run one or there is nothing else.
+- **The list keeps to the same kind of image.** An app on `4.5.11-full` is offered only other `-full` versions.
+- **Going back to an older version can fail** if the newer one has changed the app's data. Back up first.
+- Some can't be changed here: images you built yourself, projects without numbered versions, and compose files that take the version from a setting such as `${TAG}`. The page says why.
+- The image you move away from keeps its name, so it isn't counted as stale cargo. To remove it, run `docker rmi` with its name.
 
 ### Apps with several web pages
 
@@ -185,7 +199,7 @@ Then set `SERVER_ADDRESS=192.168.1.10` in this page's `.env` and run `docker com
 Add a line under `volumes:` in `docker-compose.yml` for each extra folder. The path must be the same on both sides:
 
 ```yaml
-      - /opt/stacks:/opt/stacks:ro
+      - /opt/stacks:/opt/stacks
 ```
 
 ## Security
@@ -194,7 +208,7 @@ Add a line under `volumes:` in `docker-compose.yml` for each extra folder. The p
 - There's no login, so it's as private as your network. If you want to use it from outside, use a VPN, or a reverse proxy that asks for a login first.
 - Behind a reverse proxy, add the name you use to `ALLOWED_HOSTS`.
 - It answers only to IP addresses and allowed names, and refuses update requests from other websites open in your browser.
-- Your compose folder is mounted read-only. It can still read everything in there, including `.env` files, because Compose needs them.
+- It can read and write your compose folder. It reads everything Compose needs, including `.env` files, and writes only to a compose file when you choose a version. To prevent that, add `:ro` to the end of the `STACKS_DIR` line in `docker-compose.yml`. Everything else still works.
 - Anyone who can open the page can read your containers' logs, which sometimes contain private details.
 - To find links, it opens the web page on your containers' published ports, up to five times after they start. To show versions, it runs a version command inside some known apps. The commands are listed in `catalog.json`.
 - It contacts the registries your images come from. It sends nothing anywhere else.
@@ -215,6 +229,9 @@ The registry is limiting how often you can ask. It will try again at the next ch
 
 **"Open this page by the server's IP address"**
 You used a name. Use the IP address, or add the name to `ALLOWED_HOSTS`.
+
+**"Can't change your compose files"**
+Versions before 1.6.0 mounted your compose folder read-only. In Fresh Cargo's own `docker-compose.yml`, remove `:ro` from the end of the `STACKS_DIR` line, then run `docker compose up -d`.
 
 **"Updated, but it is not staying up"**
 The new version keeps stopping. Click **Logs** on its card to see why. To go back, set the older version in its compose file and run `docker compose up -d`.

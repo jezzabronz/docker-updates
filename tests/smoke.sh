@@ -4,15 +4,16 @@ set -eu
 cd "$(dirname "$0")/.."
 T=$(mktemp -d); IMG=fresh-cargo-smoke; PORT=${SMOKE_PORT:-18102}; APP=fresh-cargo-smoke-app
 NEW=nginx:1.27-alpine; OLD=nginx:1.27.0-alpine
-had=$(docker images -q "$NEW"; docker images -q "$OLD")
-[ -z "$had" ] || { echo "nginx 1.27 is already on this machine, so this test won't touch it"; exit 1; }
+PIN=nginx:1.27.3-alpine; MOVING=nginx:stable-alpine
+had=$(for i in "$NEW" "$OLD" "$PIN" "$MOVING"; do docker images -q "$i"; done)
+[ -z "$had" ] || { echo "an nginx image it uses is already on this machine, so this test won't touch it"; exit 1; }
 bad() { echo "FAIL $1"; exit 1; }
 clean() {
   code=$?
   [ $code = 0 ] || docker logs --tail 30 "$IMG" 2>&1 || true
   docker rm -f "$IMG" >/dev/null 2>&1 || true
   (cd "$T/app" 2>/dev/null && docker compose down -v >/dev/null 2>&1) || true
-  docker rmi "$NEW" "$OLD" "${OLDID:-$OLD}" "$IMG" >/dev/null 2>&1 || true
+  docker rmi "$NEW" "$OLD" "$PIN" "$MOVING" "${OLDID:-$OLD}" "$IMG" >/dev/null 2>&1 || true
   rm -rf "$T" 2>/dev/null || true
 }
 trap clean EXIT
@@ -27,7 +28,7 @@ echo 'WORD=kept' > "$T/app/.env"
 cat > "$T/app/docker-compose.yml" <<Y
 services:
   web:
-    image: $NEW
+    image: "$NEW"   # my note
     container_name: $APP
     environment: {WORD: "\${WORD}"}
     ports: ["18103:80", "18104:80"]
@@ -35,7 +36,7 @@ services:
 Y
 (cd "$T/app" && docker compose up -d >/dev/null 2>&1)
 docker exec "$APP" sh -c 'echo data > /anon/file'
-docker run -d --name "$IMG" -p "$PORT:8102" --add-host host.docker.internal:host-gateway -v /var/run/docker.sock:/var/run/docker.sock -v "$T:$T:ro" -v "$T/config:/config" "$IMG" >/dev/null
+docker run -d --name "$IMG" -p "$PORT:8102" --add-host host.docker.internal:host-gateway -v /var/run/docker.sock:/var/run/docker.sock -v "$T:$T" -v "$T/config:/config" "$IMG" >/dev/null
 field() { curl -fs "http://127.0.0.1:$PORT/api/containers" | python3 -c "
 import json,sys
 c=next((c for c in json.load(sys.stdin)['containers'] if c['name']=='$APP'),{})
@@ -53,6 +54,20 @@ until_is "(c.get('job') or {}).get('state')" done "updates it"
 until_is "c.get('status')" current "shows it as up to date"
 [ "$(docker exec "$APP" sh -c 'echo $WORD; cat /anon/file' | tr '\n' ' ')" = "kept data " ] || bad "settings and data kept"; echo "ok   settings and data kept"
 docker exec "$APP" nginx -v 2>&1 | grep -qv '1\.27\.0$' || bad "newer version running"; echo "ok   newer version running"
+until_is "c['pinned']['tag'], c['pinned']['behind'], c['pinned']['latest'] != ''" "1.27-alpine True True" "says a newer version is out"
+curl -fs "http://127.0.0.1:$PORT/api/versions/$APP" | python3 -c "
+import json,sys
+d=json.load(sys.stdin); assert '1.27.3-alpine' in d['versions'] and 'stable-alpine' in d['follow'] and not d['problem'] and '1.27-alpine' not in d['versions'], d" || bad "lists versions"; echo "ok   lists versions"
+pinto() { curl -s -o /dev/null -w '%{http_code}' -X POST -H 'X-Fresh-Cargo: 1' -d "{\"tag\": \"$1\"}" "http://127.0.0.1:$PORT/api/version/$APP"; }
+cp "$T/app/docker-compose.yml" "$T/before.yml"
+[ "$(pinto 9.9.9)" = 409 ] && cmp -s "$T/before.yml" "$T/app/docker-compose.yml" || bad "refuses a version that isn't listed"; echo "ok   refuses a version that isn't listed"
+[ "$(pinto 1.27.3-alpine)" = 202 ] || bad "accepts a version"
+until_is "(c.get('job') or {}).get('text')" "Pinned to 1.27.3-alpine" "installs the chosen version"
+sed 's/nginx:1.27-alpine/nginx:1.27.3-alpine/' "$T/before.yml" | cmp - "$T/app/docker-compose.yml" || bad "changes only the version"; echo "ok   changes only the version in the file"
+[ "$(stat -c '%u %a' "$T/before.yml")" = "$(stat -c '%u %a' "$T/app/docker-compose.yml")" ] && [ "$(ls -A "$T/app" | wc -l)" = 2 ] || bad "keeps the file's owner and leaves nothing behind"
+docker exec "$APP" nginx -v 2>&1 | grep -q '1\.27\.3$' || bad "runs the chosen version"; echo "ok   runs the chosen version"
+[ "$(docker exec "$APP" sh -c 'echo $WORD; cat /anon/file' | tr '\n' ' ')" = "kept data " ] || bad "keeps settings and data"; echo "ok   keeps settings and data"
+[ "$(pinto stable-alpine)" = 202 ] || bad "accepts a name to follow"; until_is "(c.get('job') or {}).get('text'), c['pinned']" "Now following stable-alpine None" "follows new versions again"
 post() { curl -fs -X POST -H 'X-Fresh-Cargo: 1' "http://127.0.0.1:$PORT/api/$1" >/dev/null; }
 vol=$(docker inspect -f '{{range .Mounts}}{{.Name}}{{end}}' "$APP")
 post "container/stop/$APP"; until_is "c.get('status'), c.get('job')" "stopped None" "stops it"

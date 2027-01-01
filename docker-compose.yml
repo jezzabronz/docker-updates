@@ -16,5 +16,5 @@ services:
       DOCKER_CONFIG: /tmp/docker
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-      - ${STACKS_DIR:?set STACKS_DIR in .env}:${STACKS_DIR}:ro   # must be the same path on both sides
+      - ${STACKS_DIR:?set STACKS_DIR in .env}:${STACKS_DIR}   # must be the same path on both sides. Add :ro to stop it changing your compose files
       - ./config:/config            # your own names and icons, and the pages you pick
