@@ -8,7 +8,7 @@ with open(CONFIG + "/icons/plex.png", "wb") as f:
     f.write(b"mine")
 with open(CONFIG + "/apps.json", "w") as f:
     json.dump({"tv": {"title": "Telly", "link": ":1/x"}, "off": {"link": ""}, "bad": {"link": "javascript:alert(1)"}}, f)
-os.environ.update(CONFIG_DIR=CONFIG, ALLOWED_HOSTS="nas.local", HOSTNAME="")
+os.environ.update(CONFIG_DIR=CONFIG, ALLOWED_HOSTS="nas.local", HOSTNAME="", ACCESS_KEY="off", HTTPS="")
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import server as s
 
@@ -141,9 +141,44 @@ class Status(unittest.TestCase):
     def test_folder_that_is_not_mounted(self):
         self.assertIsNone(s.file_image(box(dir="/no/such/folder")))
 
-    def test_not_itself(self):
+    def test_offers_to_update_itself(self):
         with mock.patch.object(s, "SELF", "abc123"):
-            self.assertEqual(s.status(box())[0], "unknown")
+            self.assertEqual(s.status(box())[0], "update")
+
+    def test_result_from_the_helper(self):
+        self.addCleanup(s.jobs.clear)
+        self.assertFalse(s.read_result())
+        for ok, want in ((True, "done"), (False, "failed")):
+            with open(s.RESULT, "w") as f:
+                json.dump({"name": "app", "ok": ok, "text": "x"}, f)
+            self.assertTrue(s.read_result())
+            self.assertEqual((s.jobs["app"]["state"], os.path.exists(s.RESULT)), (want, False))
+
+
+class News(unittest.TestCase):
+    def test_project_page(self):
+        for image, source, want in (
+                ("lscr.io/linuxserver/sonarr:latest", "https://github.com/linuxserver/docker-sonarr", "linuxserver/docker-sonarr"),
+                ("nickfedor/watchtower", "https://github.com/nicholas-fedor/watchtower.git", "nicholas-fedor/watchtower"),
+                ("authelia/authelia:4", "https://github.com/authelia/authelia/tree/566a", "authelia/authelia"),
+                ("openspeedtest/latest", "https://github.com/nginx/docker-nginx-unprivileged", ""),   # the image it was built on
+                ("a/b", "https://github.com.evil.example/a/b", ""), ("a/b", "javascript:alert(1)//a/b", ""), ("a/b", None, "")):
+            self.assertEqual(s.project_notes(image, {"org.opencontainers.image.source": source}), want and f"https://github.com/{want}/releases", image)
+
+    def test_the_owners_choice_wins(self):
+        c = box(notes="https://github.com/a/b/releases")
+        self.assertEqual(s.notes(c, {}), "https://github.com/a/b/releases")
+        self.assertEqual(s.notes(c, {"notes": "https://x.example/"}), "https://x.example/")
+        self.assertEqual(s.notes(c, {"notes": ""}), "")
+        self.assertEqual(s.notes(c, {"notes": "javascript:alert(1)"}), "")
+
+
+class ComposeSettings(unittest.TestCase):
+    def test_own_settings_stay_here(self):
+        with mock.patch.dict(os.environ, {"ACCESS_KEY": "secret", "HTTPS": "1", "HOME": "/home/x"}), mock.patch.object(s, "run") as run:
+            s.compose(box(), "up", timeout=1)
+        env = run.call_args.kwargs["env"]
+        self.assertEqual((env.get("ACCESS_KEY"), env.get("HTTPS"), env["HOME"]), (None, None, "/home/x"))
 
 
 class OldImages(unittest.TestCase):
@@ -193,6 +228,33 @@ class Web(unittest.TestCase):
     def test_names(self):
         for host, want in {"192.168.1.5:8102": 200, "[fd00::1]:8102": 200, "localhost": 200, "NAS.local:8102": 200, "evil.example": 403, "127.0.0.1.evil.example": 403}.items():
             self.assertEqual(self.ask("/", Host=host)[0], want, host)
+
+    PATHS = [("GET", p) for p in ("/", "/?x", "/api/containers", "/api/logs/app", "/api/versions/app", "/icons/plex.png", "/font.woff2", "/nope")] + [
+        ("POST", p) for p in ("/api/check", "/api/update/app", "/api/remove-old-images", "/api/container/stop/app", "/api/version/app", "/api/page/app")]
+
+    def test_key_is_needed_for_everything(self):
+        with mock.patch.object(s, "OPEN", False), mock.patch.object(s, "KEY", "right-key"), mock.patch.object(s, "act") as act:
+            for method, path in self.PATHS:
+                for given in ({}, {"X_Fresh_Cargo_Key": "wrong"}, {"X_Fresh_Cargo_Key": ""}, {"X_Fresh_Cargo_Key": "right-key2"}, {"X_Fresh_Cargo_Key": "caf\u00e9"}):
+                    code, body = self.ask(path, method, X_Fresh_Cargo="1", **given)
+                    self.assertEqual(code, 403, (path, given))
+                    for secret in (b"right-key", b"Fresh Cargo", b"org/app"):
+                        self.assertNotIn(secret, body, path)
+            act.assert_not_called(); self.update.assert_not_called()
+            self.assertEqual(self.ask("/health"), (200, b'{"ok": true}'))
+            ok = {"X_Fresh_Cargo_Key": "right-key"}
+            self.assertEqual(self.ask("/", Host="home.example", **ok)[0], 200)
+            self.assertEqual(self.ask("/api/check", "POST", **ok)[0], 403)      # still not from a stray web page
+            self.assertEqual(self.ask("/api/update/app", "POST", X_Fresh_Cargo="1", **ok)[0], 202)
+
+    def test_locked_until_a_key_is_set(self):
+        with mock.patch.object(s, "OPEN", False), mock.patch.object(s, "KEY", ""):
+            for method, path in self.PATHS:
+                for given in ({}, {"X_Fresh_Cargo_Key": ""}, {"X_Fresh_Cargo_Key": "x"}):
+                    self.assertEqual(self.ask(path, method, X_Fresh_Cargo="1", **given)[0], 403, path)
+            self.assertIn(b"ACCESS_KEY=off", self.ask("/")[1])
+            self.assertEqual(self.ask("/health")[0], 200)
+        self.update.assert_not_called()
 
     def test_page_and_icons(self):
         self.assertNotIn(b"{{icons}}", self.ask("/")[1])

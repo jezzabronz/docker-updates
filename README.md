@@ -8,13 +8,17 @@ One web page with an icon for every container. When there's a newer image, the c
 - Click an app's icon to open its web page. If it has several, you pick one and it's remembered
 - Pick a version from a list to install and pin it, and see when a pinned app falls behind
 - **Logs** on every card, and a **⋯** menu to stop, start, restart or delete the container
+- **What's new** links to the release notes when there's something newer
+- Updates itself too, and puts the old version back if the new one doesn't start
 - **Check now** when you don't want to wait for the next check
 - Throws stale cargo (old images) overboard and shows how much space you'll get back. Watch it go over the side
 - Never updates, stops or removes anything by itself
 - Works on x86 and ARM servers, including a Raspberry Pi with a 64-bit system
 
 > [!WARNING]
-> **There is no login.** Anyone who can open the page can update, stop and delete your containers, and the container has full control of Docker on your server. Keep it on your home network and never forward its port to the internet. See [Security](#security).
+> **Whoever can open this page controls Docker on your server.** So it stays locked until you set an [access key](#access-key), which Home Assistant or your reverse proxy sends for you. Never forward its port to the internet.
+
+**Coming from version 1?** The page will be locked after you update. See [Upgrade to version 2](#upgrade-to-version-2).
 
 ## Before you start
 
@@ -55,6 +59,11 @@ Set `STACKS_DIR` to that folder. Use the full path, not `~`:
 STACKS_DIR=/home/sam
 ```
 
+Then choose who can open the page:
+
+- **You have Home Assistant or a reverse proxy:** make a key with `openssl rand -hex 32` and set `ACCESS_KEY` to it. Then follow [Access key](#access-key).
+- **You have neither:** set `ACCESS_KEY=off`. Anyone on your network can then open the page and control Docker.
+
 Everything else can stay as it is.
 
 **4. Start it**
@@ -65,9 +74,9 @@ docker compose up -d
 
 **5. Open the page**
 
-Go to `http://<your server's IP address>:8102`. The first check takes up to a minute.
+With a key, open it from Home Assistant or your reverse proxy. With `ACCESS_KEY=off`, go to `http://<your server's IP address>:8102`. The first check takes up to a minute.
 
-Use the IP address, not a name like `myserver.local`. To use a name, add it to `ALLOWED_HOSTS` first.
+With `ACCESS_KEY=off`, use the IP address, not a name like `myserver.local`. To use a name, add it to `ALLOWED_HOSTS` first.
 
 ## Settings
 
@@ -76,10 +85,12 @@ These go in `.env`. After changing one, run `docker compose up -d`.
 | Setting | Default | What it does |
 |---|---|---|
 | `STACKS_DIR` | none, required | The folder that holds your compose files. Fresh Cargo changes a compose file only when you choose a version. |
+| `ACCESS_KEY` | empty | The key every request must carry. Empty keeps the page locked. `off` lets in anyone who can reach it. |
+| `HTTPS` | `0` | `1` encrypts the connection. See [Encrypt the connection](#encrypt-the-connection). |
 | `PORT` | `8102` | The port on the server. |
 | `SERVER_ADDRESS` | empty | The IP address used in links to your apps. Empty uses the address you opened the page with. Set it if you use Home Assistant or a reverse proxy. |
 | `CHECK_HOURS` | `1` | Hours between checks. The lowest is `0.25`. |
-| `ALLOWED_HOSTS` | empty | Names the page may be opened by, separated by commas, such as `myserver.local`. |
+| `ALLOWED_HOSTS` | empty | Only used with `ACCESS_KEY=off`. Names the page may be opened by, separated by commas, such as `myserver.local`. |
 | `FIND_LINKS` | `1` | `0` turns off the search for web pages on your containers' ports. |
 
 ## Using it
@@ -88,6 +99,7 @@ These go in `.env`. After changing one, run `docker compose up -d`.
 |---|---|
 | **Update** button | A newer image is available. |
 | "9 fresh deliveries" | Nine of your apps have an update. |
+| **What's new** | A newer version is out. This opens its release notes. |
 | Green tick | You have the newest image for the tag in your compose file. |
 | Amber pin | Your compose file holds the app at an older version. The card says which version is the latest. |
 | Small house | You built this image yourself, so there's nothing to compare it with. |
@@ -163,6 +175,7 @@ Common apps are recognised by their image. To change anything, make `config/apps
 | `icon` | An icon's file name without `.svg` or `.png`. Put your own in `config/icons/`. |
 | `fill` | `true` if the picture should fill its whole tile. |
 | `link` | A port and path on this server (`:3000/dashboard`), a full address, or `""` for no link. |
+| `notes` | The address **What's new** opens, or `""` for none. |
 | `version` | A command run inside the container to get its version, such as `["myapp", "--version"]`. |
 
 You only need the keys you want to change. After editing, run `docker compose restart`.
@@ -171,15 +184,85 @@ Any missing commas or brackets are reported in `docker compose logs`, and the fi
 
 ## Update this page
 
-The page can't update itself. In its folder, run:
+Click **Update** on Fresh Cargo's own card, like any other app. The page goes away for a few seconds and comes back by itself.
+
+A container can't replace itself, so a second, short-lived one does it. If the new version doesn't start, it puts the old one back and the card says why.
+
+Version 1 can't do this. To move to version 2, see below.
+
+## Upgrade to version 2
+
+From version 2, the page is **locked until you choose who can open it**. Your other containers aren't affected. In Fresh Cargo's folder:
+
+**1. Add two lines to `docker-compose.yml`**, under `environment:`
+
+```yaml
+      ACCESS_KEY: ${ACCESS_KEY:-}
+      HTTPS: ${HTTPS:-}
+```
+
+**2. Add one line to `.env`**
+
+- To lock it: `ACCESS_KEY=` and a key made with `openssl rand -hex 32`
+- To leave it open to your whole network, as in version 1: `ACCESS_KEY=off`
+
+**3. Start the new version**
 
 ```sh
 docker compose pull && docker compose up -d
 ```
 
+**4. If you set a key**, add it to [Home Assistant](#home-assistant) or your [reverse proxy](#reverse-proxies). Opening the address directly now only says that the page is locked.
+
+To go back to version 1, change `:latest` to `:1.6.1` in `docker-compose.yml` and run `docker compose up -d`.
+
+## Access key
+
+With a key set, Fresh Cargo answers only requests that carry it in a header called `X-Fresh-Cargo-Key`. Browsers don't send one, so someone who finds the port sees "This page is locked" and nothing else. Home Assistant or your reverse proxy adds the key after you've signed in there.
+
+- **Make sure whatever sends the key asks for a login.** A proxy that adds the key for everyone lets everyone in.
+- **The key is as good as a password for your server.** Anyone who can read `.env` or your Home Assistant or proxy settings can use it.
+- To change it, edit `.env` and run `docker compose up -d`, then change it where it's sent from.
+
+### Encrypt the connection
+
+Without `HTTPS=1`, the key and the page cross your network unencrypted. That doesn't matter if Home Assistant or your proxy is on the same server. If it's on another one, set `HTTPS=1` in `.env`, run `docker compose up -d`, and change `http://` to `https://` where it's opened from.
+
+Fresh Cargo makes its own certificate and keeps it in `config/tls/`. Nobody else vouches for it, so you have two choices:
+
+- **Don't check it.** This stops people listening in, but not someone who can pretend to be your server.
+- **Check it.** Set `SERVER_ADDRESS` first, then give a copy of `config/tls/cert.pem` to Home Assistant or your proxy to trust. If you set `SERVER_ADDRESS` later, delete `config/tls` and run `docker compose restart` to make a new one.
+
+To use your own certificate, put it in `config/tls/` as `cert.pem` and `key.pem`.
+
+### Reverse proxies
+
+Use your own server's address and key. Put these where your proxy already asks for a login. Each has the line to use with `HTTPS=1`.
+
+nginx:
+
+```nginx
+location / {
+    proxy_pass http://192.168.1.10:8102;     # https:// with HTTPS=1. nginx doesn't check the certificate unless told to
+    proxy_set_header X-Fresh-Cargo-Key "the key you made";
+}
+```
+
+Caddy:
+
+```
+reverse_proxy http://192.168.1.10:8102 {
+    header_up X-Fresh-Cargo-Key "the key you made"
+    # With HTTPS=1, use https:// above and add:
+    # transport http {
+    #     tls_insecure_skip_verify
+    # }
+}
+```
+
 ## Home Assistant
 
-You can put the page inside Home Assistant with the [Ingress](https://github.com/lovelylain/hass_ingress) integration, which also puts it behind your Home Assistant login. Add this to `configuration.yaml`, using your own server's address:
+You can put the page inside Home Assistant with the [Ingress](https://github.com/lovelylain/hass_ingress) integration, which also puts it behind your Home Assistant login. Add this to `configuration.yaml`, using your own server's address and key, then restart Home Assistant:
 
 ```yaml
 ingress:
@@ -189,10 +272,16 @@ ingress:
     require_admin: true
     url: http://192.168.1.10:8102
     headers:
-      Host: 192.168.1.10:8102
+      X-Fresh-Cargo-Key: the key you made
 ```
 
+Keep `require_admin: true`, or everyone with a Home Assistant login can control Docker.
+
+With `HTTPS=1`, change the address to `https://` and add `tls_mode: disabled` under it. That still encrypts the connection, but doesn't check the certificate. To check it, use `tls_mode: custom` and paste `config/tls/cert.pem` under `tls_certificate: |` instead. This works with version 1.4.0 of Ingress. Older ones may not have it.
+
 Then set `SERVER_ADDRESS=192.168.1.10` in this page's `.env` and run `docker compose up -d`, so the links still go to your server.
+
+If Home Assistant is down, you can't open the page either. You can still update apps with `docker compose`.
 
 ## Compose files in several places
 
@@ -205,15 +294,25 @@ Add a line under `volumes:` in `docker-compose.yml` for each extra folder. The p
 ## Security
 
 - The page controls Docker through `/var/run/docker.sock`. Anything that controls Docker can control the whole server.
-- There's no login, so it's as private as your network. If you want to use it from outside, use a VPN, or a reverse proxy that asks for a login first.
-- Behind a reverse proxy, add the name you use to `ALLOWED_HOSTS`.
-- It answers only to IP addresses and allowed names, and refuses update requests from other websites open in your browser.
+- It stays locked until you set an [access key](#access-key), and then answers only requests that carry it. The only thing it tells anyone else is that it's running, at `/health`.
+- To use it from outside, go through a VPN, or Home Assistant or a reverse proxy that asks for a login first.
+- With `ACCESS_KEY=off`, it's as private as your network. It then answers only to IP addresses and allowed names.
+- It refuses update requests from other websites open in your browser.
 - It can read and write your compose folder. It reads everything Compose needs, including `.env` files, and writes only to a compose file when you choose a version. To prevent that, add `:ro` to the end of the `STACKS_DIR` line in `docker-compose.yml`. Everything else still works.
 - Anyone who can open the page can read your containers' logs, which sometimes contain private details.
 - To find links, it opens the web page on your containers' published ports, up to five times after they start. To show versions, it runs a version command inside some known apps. The commands are listed in `catalog.json`.
-- It contacts the registries your images come from. It sends nothing anywhere else.
+- It contacts the registries your images come from. **What's new** is an ordinary link that your browser opens. It sends nothing anywhere else.
 
 ## If something isn't right
+
+**"Fresh Cargo needs an access key"**
+None is set yet. Follow the steps on that page, or [Upgrade to version 2](#upgrade-to-version-2). If you did set one in `.env`, the `ACCESS_KEY` line is missing from `docker-compose.yml`.
+
+**"This page is locked"**
+You opened it directly, or the key being sent isn't the one in `.env`.
+
+**Home Assistant shows an error after you set `HTTPS=1`**
+Its address must start with `https://`, and it needs `tls_mode`. See [Home Assistant](#home-assistant).
 
 **"Its compose file can't be read"**
 The file is outside `STACKS_DIR`, or it has an error. Run `docker compose config` in the app's folder to check. Stacks made in Portainer's own editor are stored inside Portainer, so they can't be updated from here.
@@ -259,6 +358,7 @@ Then delete the folder. Your other containers aren't affected.
 ```sh
 python3 -m unittest discover tests   # quick checks, no Docker needed
 sh tests/smoke.sh                    # builds the image and does a real update on a throwaway container
+sh tests/smoke_self.sh               # checks the key and https, and has it really replace itself
 ```
 
 Pushing a tag such as `v1.2.3` runs both, then publishes the image.
