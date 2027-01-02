@@ -1,5 +1,5 @@
 """One page: an icon per running container, and an Update button when its image has a newer version."""
-import html, http.client, ipaddress, json, os, re, socket, ssl, subprocess, threading, time, urllib.error, urllib.parse, urllib.request
+import hmac, html, http.client, ipaddress, json, os, re, signal, socket, ssl, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -14,6 +14,9 @@ EVERY = max(float(os.environ.get("CHECK_HOURS") or 1), 0.25) * 3600
 ADDRESS = os.environ.get("SERVER_ADDRESS", "").strip()   # where links point; empty means the address the page was opened with
 NAMES = {h.strip().lower() for h in os.environ.get("ALLOWED_HOSTS", "").split(",") if h.strip()}
 FIND_LINKS = os.environ.get("FIND_LINKS", "1") != "0"
+KEY = os.environ.get("ACCESS_KEY", "").strip()   # every request must carry it. Empty: locked until one is set. "off": open to anyone
+OPEN = KEY.lower() == "off"
+HTTPS = os.environ.get("HTTPS", "").strip().lower() not in ("", "0", "no", "off", "false")
 HOST = os.environ.get("PROBE_HOST") or "host.docker.internal"  # the server, as seen from inside this container
 SELF = os.environ.get("HOSTNAME", "")  # this container's own short id
 L = "com.docker.compose."
@@ -53,6 +56,10 @@ APPS = read_json(os.path.join(CONFIG, "apps.json"))       # container name -> th
 TILES = {"clock", "speed", "network", "fresh-cargo"}                     # icons that fill their tile
 versions = {}                  # container id -> version, for the apps that have to be asked
 filed = {}                     # container name -> the image its compose file names, or None if that can't be read
+
+
+# Compose prefers these to an app's own .env file, so this page's settings must not reach other apps' compose files.
+OWN = ("ACCESS_KEY", "HTTPS", "SERVER_ADDRESS", "ALLOWED_HOSTS", "CHECK_HOURS", "FIND_LINKS", "APP_VERSION", "CONFIG_DIR", "PROBE_HOST")
 
 
 def run(*cmd, timeout=60, **kw):
@@ -105,6 +112,22 @@ def ask_version(c):
         versions[c["id"]] = found.group(0) if found and not r.returncode else ""
     except subprocess.TimeoutExpired:
         versions[c["id"]] = ""
+
+
+# ---------- What's new ----------
+def project_notes(image, labels):
+    """The releases page of the GitHub project that the image says it comes from, or ''."""
+    m = re.match(r"https://github\.com/([\w.-]+)/([\w.-]+?)(\.git)?(/|$)", str(labels.get("org.opencontainers.image.source") or ""), re.A)
+    if not m:
+        return ""
+    # An image can carry the label of the one it was built on. So the project has to share a word with the image's name.
+    words = lambda s: set(re.findall(r"[a-z0-9]+", s.lower())) - {"docker", "image", "images", "container", "server", "app", "library", "latest"}
+    return f"https://github.com/{m[1]}/{m[2]}/releases" if words(split_image(image)[1]) & words(m[1] + " " + m[2]) else ""
+
+
+def notes(c, app):
+    v = app.get("notes", c.get("notes", ""))
+    return v if isinstance(v, str) and re.match(r"https?://", v) else ""
 
 
 # ---------- Links ----------
@@ -259,11 +282,13 @@ def containers():
     out = []
     for c in found:
         lab = c["Config"].get("Labels") or {}
+        if HELPER in lab:
+            continue
         img = images.get(c["Image"], {})
         out.append({
             "name": c["Name"].lstrip("/"), "id": c["Id"], "image": c["Config"]["Image"],
             "digests": [d.split("@")[1] for d in img.get("RepoDigests") or []],
-            "version": image_version(img), "ports": ports(c, img),
+            "version": image_version(img), "notes": project_notes(c["Config"]["Image"], lab), "ports": [] if not OPEN and is_self({"id": c["Id"]}) else ports(c, img),   # opened directly, this page only refuses
             "host_network": c["HostConfig"].get("NetworkMode") == "host", "made": (img.get("Created") or "")[:10], "state": c["State"]["Status"],
             "project": lab.get(L + "project"), "service": lab.get(L + "service"),
             "dir": lab.get(L + "project.working_dir"),
@@ -484,8 +509,6 @@ def status(c):
         return "current", "Up to date"
     if not (c["project"] and c["service"] and c["files"]):
         return "unknown", "Update available, but it has no compose file"
-    if is_self(c):
-        return "unknown", "Update available. This page can't update itself: run docker compose pull, then docker compose up -d, in its folder"
     if c["name"] not in filed:
         return "unknown", "Not checked yet"
     if filed[c["name"]] is None:
@@ -502,7 +525,8 @@ def compose(c, *args, timeout):
         cmd += ["-f", f]
     for f in c["env"]:
         cmd += ["--env-file", f]
-    return run(*cmd, *args, timeout=timeout, cwd=c["dir"], stdin=subprocess.DEVNULL)
+    return run(*cmd, *args, timeout=timeout, cwd=c["dir"], stdin=subprocess.DEVNULL,
+               env={k: v for k, v in os.environ.items() if k not in OWN})
 
 
 def say(name, state, text=""):
@@ -544,6 +568,10 @@ def one_at_a_time(job):
     def run_it(name, *args):
         with updating:
             try:
+                for _ in range(300):      # this page may have just been replaced, and could still be put back
+                    if not helper():
+                        break
+                    time.sleep(1)
                 c = next((c for c in containers() if c["name"] == name), None)
                 if not c:
                     return say(name, "failed", "It is no longer running")
@@ -562,7 +590,90 @@ def update(c):
     if state != "update":
         return say(c["name"], "failed", why)
     step(c, "Downloading", ["pull", c["service"]], 3600)
+    if is_self(c):
+        return replace_self(c)
     bring_up(c, "Updated")
+
+
+# ---------- Updating this page ----------
+# Replacing a container stops it, so this page can't replace its own. A short-lived helper, made from the version that is
+# running now, does it from outside. If the new version doesn't start, the helper puts the old one back.
+HELPER = "fresh-cargo.helper"
+RESULT = os.path.join(CONFIG, "self-update.json")
+
+
+def helper():
+    return run("docker", "ps", "-q", "--filter", "label=" + HELPER).stdout.strip()
+
+
+def replace_self(c):
+    say(c["name"], "working", "Restarting")
+    image = run("docker", "inspect", "-f", "{{.Image}}", c["id"]).stdout.strip()
+    keep = [x for k in ("HOME", "DOCKER_CONFIG", "CONFIG_DIR") if k in os.environ for x in ("-e", k)]
+    r = run("docker", "run", "-d", "--rm", "--label", HELPER, "--network", "none", "--no-healthcheck", "--volumes-from", c["id"], *keep,
+            image, "python3", "-u", "/app/server.py", "replace", c["name"], image)
+    if r.returncode:
+        raise OSError("Restarting failed: " + last_line(r.stderr))
+    while helper():     # normally this page is stopped while it waits here
+        time.sleep(1)
+    if not read_result():
+        raise OSError("The update stopped part way. Run docker compose up -d in its folder")
+
+
+def read_result():
+    """What the helper left for the page that is running now."""
+    try:
+        with open(RESULT, encoding="utf-8") as f:
+            d = json.load(f)
+        os.remove(RESULT)
+        say(str(d["name"]), "done" if d["ok"] else "failed", str(d["text"]))
+        return True
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def settled(name, was, limit=180):
+    """Wait for the new container to answer. Returns what is wrong, or ''."""
+    end, good = time.time() + limit, 0
+    while time.time() < end:
+        now = json.loads(run("docker", "inspect", name).stdout or "[]")
+        if now and now[0]["Id"] != was:
+            state = now[0]["State"]
+            health = (state.get("Health") or {}).get("Status")
+            if now[0]["RestartCount"] or state["Status"] in STOPPED or health == "unhealthy":
+                return "it is not staying up"
+            good = good + 1 if state["Status"] == "running" else 0
+            if health == "healthy" or not health and good >= 10:
+                return ""
+        time.sleep(1)
+    return "it did not answer in time"
+
+
+def replace(name, old_image):
+    """Runs in the helper."""
+    c = next(c for c in containers() if c["name"] == name)
+    up = ["up", "-d", "--no-deps", "--pull", "never"]
+    try:
+        r = compose(c, *up, c["service"], timeout=600)
+        why = last_line(r.stderr) if r.returncode else settled(name, c["id"])
+    except Exception as e:
+        why = str(e)[:300]
+    ok, text = not why, "Updated"
+    if why:
+        print("The new version failed:", why, flush=True)
+        print(logs(name)[1][-3000:], flush=True)
+        try:
+            r = run("docker", "tag", old_image, c["image"])
+            if not r.returncode:
+                r = compose(c, *up, c["service"], timeout=600)
+            back = last_line(r.stderr) if r.returncode else settled(name, "")
+        except Exception as e:
+            back = str(e)[:300]
+        text = f"The new version didn't start, so the old one was put back: {why}" if not back else f"The new version didn't start ({why}), and putting the old one back failed: {back}"
+    print(text, flush=True)
+    with open(RESULT + ".tmp", "w", encoding="utf-8") as f:
+        json.dump({"name": name, "ok": ok, "text": text}, f)
+    os.replace(RESULT + ".tmp", RESULT)
 
 
 # ---------- Choosing a version ----------
@@ -750,6 +861,7 @@ def face(app):
 def listing():
     out = []
     cs = containers()
+    read_result()
     with lock:
         tidy_up = {k: v for k, v in old.items() if k != "at"}
         if old["state"] == "done" and time.time() - old["at"] > 60:
@@ -760,7 +872,7 @@ def listing():
             if j and (j["state"] == "done" and time.time() - j["at"] > 30 or j["state"] == "failed" and j.get("action") and time.time() - j["at"] > 60):
                 j = None
             app = about(c["name"], c["image"])
-            out.append({"name": c["name"], **face(app), "link": link(c, app),
+            out.append({"name": c["name"], **face(app), "link": link(c, app), "notes": notes(c, app),
                         "pages": options(c, app),
                         "version": versions.get(c["id"]) or c["version"], "made": c["made"], "image": c["image"], "pinned": pinned(c), "status": state, "text": text, "running": c["state"] == "running", "self": is_self(c), "compose": bool(c["project"] and c["files"]),
                         "job": j and {"state": j["state"], "text": j["text"], "action": bool(j.get("action"))}})
@@ -769,9 +881,9 @@ def listing():
         for n, j in jobs.items():
             if n not in seen and j["state"] in ("waiting", "working", "failed"):
                 out.append({"name": n, **face(about(n, "")),
-                            "link": "", "pages": [], "version": "", "made": "", "image": "", "pinned": None, "status": "unknown", "text": "Not running", "running": False, "self": False, "compose": True,
+                            "link": "", "notes": "", "pages": [], "version": "", "made": "", "image": "", "pinned": None, "status": "unknown", "text": "Not running", "running": False, "self": False, "compose": True,
                             "job": {"state": j["state"], "text": j["text"], "action": bool(j.get("action"))}})
-    return {"containers": sorted(out, key=lambda c: c["title"].lower()), "checked": checked["at"], "checking": checked["busy"], "address": ADDRESS, "old": tidy_up, "version": VERSION}
+    return {"containers": sorted(out, key=lambda c: c["title"].lower()), "checked": checked["at"], "checking": checked["busy"], "address": ADDRESS, "old": tidy_up, "version": VERSION, "started": STARTED}
 
 
 TYPES = {"svg": "image/svg+xml", "png": "image/png"}
@@ -794,7 +906,83 @@ def icons():
 
 
 
+# ---------- Who may open it ----------
+LOCKED = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Locked</title>
+<style>:root{color-scheme:light dark}body{max-width:42rem;margin:12vh auto;padding:0 20px;font:16px/1.55 system-ui,sans-serif}h1{font-size:1.6rem;line-height:1.2}li{margin:0 0 14px}pre{padding:12px 14px;border:1px solid #8886;border-radius:10px;overflow:auto;font-size:14px}</style></head><body>%s</body></html>"""
+WRONG = LOCKED % """<h1>This page is locked</h1><p>Open it from where it was set up, such as Home Assistant.</p>
+<p>If that's where you are, the key there doesn't match the one on the server.</p>"""
+NO_KEY = LOCKED % """<h1>Fresh Cargo needs an access key</h1>
+<p>Anyone who can open this page can control Docker on this server, so from version 2 it stays locked until you choose who can open it. Your containers are still running and nothing has been changed.</p>
+<ol><li>In Fresh Cargo's <b>docker-compose.yml</b>, add these two lines under <b>environment:</b> if they aren't there.<pre>      ACCESS_KEY: ${ACCESS_KEY:-}
+      HTTPS: ${HTTPS:-}</pre></li>
+<li>Make a key.<pre>openssl rand -hex 32</pre></li>
+<li>Put it in the <b>.env</b> file in the same folder.<pre>ACCESS_KEY=the key you made</pre></li>
+<li>In that folder, run:<pre>docker compose up -d</pre></li>
+<li>Have Home Assistant or your reverse proxy send the key with every request, as a header.<pre>X-Fresh-Cargo-Key: the key you made</pre></li></ol>
+<p>Don't use either of those? Put <b>ACCESS_KEY=off</b> in step 3 and skip steps 2 and 5. Anyone on your network can then open this page, as before version 2.</p>
+<p><a href="https://github.com/jezzabronz/fresh-cargo#access-key" target="_blank" rel="noopener">Full steps, with examples</a></p>"""
+
+
+def make_certificate(folder):
+    """A certificate of its own, kept in the config folder. Put your own cert.pem and key.pem there to use those instead."""
+    cert, key = os.path.join(folder, "cert.pem"), os.path.join(folder, "key.pem")
+    if os.path.exists(cert) and os.path.exists(key):
+        return cert, key
+    if os.path.exists(cert) or os.path.exists(key):
+        raise OSError(f"{folder} needs both cert.pem and key.pem, or neither")
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    names = ["DNS:localhost", "IP:127.0.0.1"]
+    for n in [ADDRESS, *sorted(NAMES)]:
+        try:
+            names.append("IP:" + str(ipaddress.ip_address(n)))
+        except ValueError:
+            if re.fullmatch(r"[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?", n):
+                names.append("DNS:" + n)
+    r = run("openssl", "req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "3650", "-subj", "/CN=Fresh Cargo",
+            "-addext", "subjectAltName=" + ",".join(dict.fromkeys(names)), "-keyout", key + ".tmp", "-out", cert + ".tmp")
+    if r.returncode:
+        raise OSError("could not make a certificate: " + last_line(r.stderr))
+    os.chmod(key + ".tmp", 0o600)
+    own = os.stat(CONFIG)
+    for path in (folder, key + ".tmp", cert + ".tmp"):
+        try:
+            os.chown(path, own.st_uid, own.st_gid)
+        except OSError:
+            pass
+    os.replace(key + ".tmp", key)
+    os.replace(cert + ".tmp", cert)
+    return cert, key
+
+
+class Server(ThreadingHTTPServer):
+    """Each connection makes its secure handshake in its own thread, so a slow visitor can't hold up the rest."""
+    secure = None
+
+    def finish_request(self, request, client_address):
+        if self.secure:
+            request.settimeout(10)
+            try:
+                request = self.secure.wrap_socket(request, server_side=True)
+            except OSError:     # not a secure request, or the visitor left
+                return
+            try:
+                super().finish_request(request, client_address)
+            finally:
+                try:
+                    request.close()
+                except OSError:
+                    pass
+        else:
+            super().finish_request(request, client_address)
+
+    def handle_error(self, request, client_address):
+        if not isinstance(sys.exc_info()[1], OSError):   # visitors who leave early aren't worth a line in the log
+            super().handle_error(request, client_address)
+
+
 class Handler(BaseHTTPRequestHandler):
+    timeout = 60
+
     def send(self, code, body, kind="application/json", cache="no-store"):
         if not isinstance(body, bytes):
             body = json.dumps(body).encode()
@@ -805,6 +993,19 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
+
+    def allowed(self):
+        """With a key, only requests that carry it. Without one, nobody, until the owner says who."""
+        if OPEN:
+            return self.local()
+        given = (self.headers.get("X-Fresh-Cargo-Key") or "").strip().encode("latin-1", "replace")
+        if KEY and hmac.compare_digest(given, KEY.encode()):
+            return True
+        if self.command == "GET" and self.path.split("?")[0] == "/":
+            self.send(403, (WRONG if KEY else NO_KEY).encode(), "text/html; charset=utf-8")
+        else:
+            self.send(403, {"error": "The access key is missing or wrong" if KEY else "Set ACCESS_KEY first"})
+        return False
 
     def local(self):
         """Only answer to an IP address or an allowed name, so another website can't reach this page through a made-up one."""
@@ -820,7 +1021,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/health":
             return self.send(200, {"ok": True})
-        if not self.local():
+        if not self.allowed():
             return
         if self.path == "/":
             with open(os.path.join(HERE, "index.html"), "rb") as f:
@@ -856,7 +1057,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         # Browsers won't let another site send this header, so a stray web page can't press the button.
-        if not self.local():
+        if not self.allowed():
             return
         if self.headers.get("X-Fresh-Cargo") != "1":
             return self.send(403, {"error": "Not allowed"})
@@ -966,7 +1167,26 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
-if __name__ == "__main__":
+def main():
+    signal.signal(signal.SIGTERM, lambda *a: os._exit(0))    # otherwise Docker waits ten seconds before every restart
+    server = Server(("0.0.0.0", PORT), Handler)
+    if HTTPS:
+        # Never falls back to plain http: whoever asked for this would not know that their key was readable.
+        try:
+            server.secure = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+            server.secure.load_cert_chain(*make_certificate(os.path.join(CONFIG, "tls")))
+        except OSError as e:
+            sys.exit(f"HTTPS is on, but its certificate can't be used: {e}")
     threading.Thread(target=checker, daemon=True).start()
-    print(f"Fresh Cargo on port {PORT}", flush=True)
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    print(f"Fresh Cargo on port {PORT}" + (", https" if HTTPS else ""), flush=True)
+    if not KEY:
+        print("Locked: set ACCESS_KEY in .env. Open the page to see how", flush=True)
+    elif OPEN:
+        print("ACCESS_KEY is off: anyone who can reach this port can control Docker", flush=True)
+    elif len(KEY) < 16:
+        print("ACCESS_KEY is short enough to guess. Make one with: openssl rand -hex 32", flush=True)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    replace(*sys.argv[2:]) if sys.argv[1:2] == ["replace"] else main()

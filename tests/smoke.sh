@@ -36,7 +36,7 @@ services:
 Y
 (cd "$T/app" && docker compose up -d >/dev/null 2>&1)
 docker exec "$APP" sh -c 'echo data > /anon/file'
-docker run -d --name "$IMG" -p "$PORT:8102" --add-host host.docker.internal:host-gateway -v /var/run/docker.sock:/var/run/docker.sock -v "$T:$T" -v "$T/config:/config" "$IMG" >/dev/null
+docker run -d --name "$IMG" -e ACCESS_KEY=off -p "$PORT:8102" --add-host host.docker.internal:host-gateway -v /var/run/docker.sock:/var/run/docker.sock -v "$T:$T" -v "$T/config:/config" "$IMG" >/dev/null
 field() { curl -fs "http://127.0.0.1:$PORT/api/containers" | python3 -c "
 import json,sys
 c=next((c for c in json.load(sys.stdin)['containers'] if c['name']=='$APP'),{})

@@ -111,7 +111,7 @@ class Editing(unittest.TestCase):
 
     def test_failed_download_changes_nothing(self):
         for p in (mock.patch.object(s, "containers", lambda: [self.c]), mock.patch.object(s, "file_image", return_value="org/app:1.2.3"),
-                  mock.patch.object(s, "run", return_value=mock.Mock(returncode=1, stderr="no such thing\n")), mock.patch.object(s, "compose")):
+                  mock.patch.object(s, "run", return_value=mock.Mock(returncode=1, stderr="no such thing\n")), mock.patch.object(s, "compose"), mock.patch.object(s, "helper", return_value="")):
             p.start(); self.addCleanup(p.stop)
         self.addCleanup(s.jobs.clear)
         s.change("web", "2.0.0")

@@ -4,10 +4,12 @@ services:
     container_name: fresh-cargo
     restart: unless-stopped
     ports:
-      - "${PORT:-8102}:8102"      # there is no login: keep this on your home network
+      - "${PORT:-8102}:8102"      # keep this on your home network
     extra_hosts:
       - "host.docker.internal:host-gateway"   # used to find each app's web page
     environment:
+      ACCESS_KEY: ${ACCESS_KEY:-}  # locked until you set one
+      HTTPS: ${HTTPS:-}
       SERVER_ADDRESS: ${SERVER_ADDRESS:-}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
       CHECK_HOURS: ${CHECK_HOURS:-1}

@@ -133,10 +133,13 @@ const version=c=>c.version?'Version '+c.version:c.made?built(c.made):'';
 // The version opens the list of versions, unless there is no compose file to change or nothing to choose from.
 const canPick=c=>c.running&&!c.self&&c.compose&&c.image&&c.status!=='local';
 const ver=c=>{const t=version(c)||(c.pinned?'Version '+c.pinned.tag:'');return canPick(c)?[key('port',t||'Choose a version',c.title+': '+(t||'version not known')+'. Choose another','ver',c,()=>choose(c))]:t?[el('div','ver',t)]:[]};
+// What has changed, for an app with something newer to install.
+const news=c=>{if(!c.notes||!(c.status==='update'||c.running&&c.pinned?.behind))return[];const a=el('a','port news','What\'s new');a.href=c.notes;a.target='_blank';a.rel='noopener';a.setAttribute('aria-label','What\'s new in '+c.title);a.dataset.key='news '+c.name;return[a]};
 const held=c=>c.pinned&&!c.job?[el('div','note'+(c.pinned.behind?' held':''),'Pinned to '+c.pinned.tag+(c.pinned.behind?'. The latest is '+c.pinned.latest:''))]:[];
-let last='',timer,was={},host='';
+let last='',timer,was={},host='',started,swapping=false;
 async function load(){clearTimeout(timer);let quick=false;
   try{const r=await fetch('api/containers'),d=await r.json();if(!r.ok)throw Error(d.error);
+    if(started&&started!==d.started)return location.reload();started=d.started;swapping=d.containers.some(c=>c.self&&busy(c));   // a new version may have a new page
     const l=d.containers.map(c=>({...c,link:c.link.replace('{host}',host=d.address||location.hostname)})),n=l.filter(c=>c.status==='update').length,older=l.filter(c=>c.running&&c.pinned?.behind).length;$('#check').hidden=!d.checked;$('#check').disabled=d.checking;$('#check').textContent=d.checking?'Checking':'Check now';quick=l.some(busy)||!d.checked||d.checking||d.old.state==='working';drawOld(d.old);$('#version').textContent=d.version?'Version '+d.version:'Test build';
     $('#sum').textContent=!d.checked?'Checking for updates':n?n+(n>1?' fresh deliveries':' fresh delivery'):older?'Nothing to update':'All your cargo is fresh';
     $('#when').textContent=d.checked?(n?n+(n>1?' updates are':' update is')+' ready to install. ':older?'':'Every app is up to date. ')+(older?older+(older>1?' apps are':' app is')+' pinned to an older version. ':'')+'Checked at '+new Date(d.checked*1000).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'This takes a few seconds';
@@ -144,7 +147,7 @@ async function load(){clearTimeout(timer);let quick=false;
     $('#count').textContent=ok+' of '+can.length+' up to date';$('#bar').style.width=ok/(can.length||1)*100+'%';
     document.title=(n?'('+n+') ':'')+'Fresh Cargo';
     const now=JSON.stringify(l);if(now!==last){last=now;draw(l)}}
-  catch(e){$('#sum').textContent='Can\'t reach the server';$('#when').textContent='Trying again';last=''}
+  catch(e){quick=swapping;$('#sum').textContent=swapping?'Fresh Cargo is updating itself':'Can\'t reach the server';$('#when').textContent=swapping?'This page comes back in a few seconds':'Trying again';last=''}
   timer=setTimeout(load,quick?2000:30000)}
 const size=b=>{const u=['bytes','kB','MB','GB','TB'];let k=0;while(b>=999.5&&k<4){b/=1000;k++}return(k&&b<99.5?b.toFixed(1):Math.round(b))+' '+u[k]};
 let olds,trip;
@@ -268,11 +271,11 @@ for(const d of document.querySelectorAll('dialog')){d.querySelector('[data-close
 function card(c){const li=el('li',(c.job?.state||'')+(c.pinned?.behind?' behind':'')),j=c.job,f=icon(c),t=tile(c);li.title=c.name;
   if(f){const h=new Image;h.src='icons/'+encodeURIComponent(f)+'?v={{v}}';h.alt='';h.className='halo';li.append(h)}
   if(j?.state==='done'&&was[c.name]&&was[c.name]!=='done')for(let k=0;k<14;k++){const s=el('span','spark');s.style.cssText=`--r:${k*360/14}deg;--c:${k%2?'#ffd36b':'#f2a922'};animation-delay:${k%3*60}ms`;t.append(s)}
-  li.append(t,el('div','name',c.title),...ver(c),...port(c),...held(c),side(c));
+  li.append(t,el('div','name',c.title),...ver(c),...news(c),...port(c),...held(c),side(c));
   if(j)li.append(el('div','note',j.text));
   if(c.status==='update'&&!busy(c)){const b=el('button','btn',j&&!j.action?'Try again':'Update');b.dataset.key='go '+c.name;b.setAttribute('aria-label',b.textContent+' '+c.title);b.onclick=()=>go(c,b);li.append(b)}
   return li}
-function row(c){const li=el('li',(c.status==='stopped'?'off ':'')+(c.job?.state||'')+(c.running&&c.pinned?.behind?' behind':'')),m=el('div');li.title=c.name;m.append(el('div','name',c.title),...ver(c),...port(c));li.append(tile(c),m);const top=[];
+function row(c){const li=el('li',(c.status==='stopped'?'off ':'')+(c.job?.state||'')+(c.running&&c.pinned?.behind?' behind':'')),m=el('div');li.title=c.name;m.append(el('div','name',c.title),...ver(c),...news(c),...port(c));li.append(tile(c),m);const top=[];
   if(c.running&&c.pinned?.behind){const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('class','pin');s.setAttribute('role','img');s.setAttribute('aria-label','Pinned to an older version');s.innerHTML='<title>Pinned to an older version</title><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M9 3h6l-1 7 4 4H6l4-4zM12 14v7"/>';top.push(s)}
   else if(c.status==='current'&&c.running){const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('class','tick');s.setAttribute('role','img');s.setAttribute('aria-label','Up to date');s.innerHTML='<path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="m5 12.5 4.5 4.5L19 7.5"/>';top.push(s)}
   else if(c.status==='local'&&c.running){const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('class','tick made');s.setAttribute('role','img');s.setAttribute('aria-label','Built on this server');s.innerHTML='<title>Built on this server</title><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="m4 11.500 8-7 8 7M6.500 10v9.500h11V10"/>';top.push(s)}
